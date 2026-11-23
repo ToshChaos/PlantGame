@@ -25,6 +25,8 @@ Style: fantasy, **white / green / blue**, soft, glowing, stylized.
     `mcp__Blender__*` (`execute_blender_code`, `render_viewport_to_path`, ...). Unity: `mcp__unity-mcp__Unity_RunCommand`
     (compile + run a C# `CommandScript` in the editor: menus/builders, play mode, input, captures), `Unity_GetConsoleLogs`,
     `Unity_Camera_Capture`. No `editor_focus`/`wait_for`; see the play-mode recipe below.
+    Music: `mcp__audio-studio__*` (Stable Audio 3, local; `generate_audio`, `edit_audio`, `process_audio`), or from the shell
+    `docs/audio/make_music_sa3.py` (same server over stdio); setup and loop recipe in `docs/pipeline.md` "Music".
   - **Cloud session with remote devices:** Blender via `mcp__remote-devices__Blender__*`, Unity via
     `mcp__remote-devices__unity__*` (scene, GameObject, script, asset, package, build, test, console, screenshot, `eval`,
     `editor_focus`, `wait_for`), shell via `device_bash` (see the next bullets).
@@ -268,7 +270,7 @@ Kill plane: y < island-bottom - 30 m -> respawn at the last visited island `Spaw
 ### 5.7 Art direction (details in `docs/art-bible.md`, T01)
 Palette: cloud white `#F4F8F6`, mist blue `#BFD9EE`, sky blue `#6FA8DC`, deep blue `#2C5E8F`, leaf green `#5DB46B`,
 moss `#2F7D4F`, glow cyan `#7CF2E6` (magic/accent only). Water: translucent sky blue with white foam and a glow-cyan edge. Soft rim light, gentle bloom, low-poly stylized shading,
-no textures required — vertex colours + gradients. Music: calm, airy, harp/pad. SFX: soft, chimey, organic.
+no textures required — vertex colours + gradients. Music: calm, airy, harp/pad (Stable Audio 3 loops, `docs/pipeline.md`). SFX: soft, chimey, organic.
 
 ### 5.8 Input resolution (T03 / T04 implement exactly this; `docs/controls.md` mirrors it)
 | Key | Resolution |
@@ -308,6 +310,7 @@ inventory, music + SFX + sky, a win condition, a working build.
 **Stretch:** parachute leaf (T32, user request: plant leaf, one-time glide), retrieve plant (Use on grown plant -> seed back), glow-shard collectibles, day/night, gamepad, water mechanic.
 
 ## 9. Change log of contracts
+- v4.13 (2026-11-23): music is Stable Audio 3 (audio-studio-mcp, `docs/audio/make_music_sa3.py`): the twelve `music_*` clips are stereo 44.1 kHz `.ogg` loops at -16 LUFS (each kept its `.wav`'s `.meta`, so GUIDs and scene references are unchanged); `MainSceneBuilder.SetupAudioImports` imports `music_*` without Force To Mono / Normalize (`amb_*` keep both) and `Clip()` finds `.ogg` before `.wav`. `make_music.py` is the fallback and refuses to run while the `.ogg` tracks exist; `make_audio.py` no longer writes `music_win.wav`.
 - v4.12 (2026-11-17): plant vertex colour B is the sway weight (was a random tint Unity never read) and A the flower opening (was 1); bridge flowers store their centre in two UV maps (contract 5.3). `PlantGrow.shader` sways leaves and petals by B (no part mask any more: rungs, pod seams, dew dots and mushroom stalks no longer sway), shows a flower whole as a closed bud once the growth front reaches its centre and opens it over `_BloomWindow` (0.15 of growth). The six bridge variants have their own leaf and flower shapes (`plants_bridge.STYLES`; colliders, reaches and `Anchor` / `Tip` / `Land` unchanged). All 24 plant variants rebaked. `interactable-visuals-scratchpad.md` is done and removed.
 - v4.11 (2026-11-17): while the player climbs or glides, `WateringCanVisual` eases the can (`Hold_Can`, still a child of `Joint_ArmR`) onto the back, spout up over the right shoulder, and back into the hand afterwards; it runs after `PlayerAnimator` (`DefaultExecutionOrder(100)`) and overrides `Hold_Can`'s local pose every frame.
 - v4.10 (2026-11-17): the pickup prefabs (`ItemBuilder`, PlantGame > Assets > Items) carry the mesh on a `Visual` child, referenced by `ItemBob.visual`; the root keeps the colliders, the Rigidbody and `WorldItem` and has no renderer (v4.5 split it at runtime). Read a pickup's mesh or material with `GetComponentInChildren`, on the prefab as on a live pickup; `WorldItem.Interact` hands `ItemBob.visual` to `PickupFly`.

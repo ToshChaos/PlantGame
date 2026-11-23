@@ -538,9 +538,7 @@ if __name__ == "__main__":
     sfx()
     surfaces_extra()
     level_start_sfx()
-    # 8-bit tracks: (scale degree of the chord root, quality)
-    # music now comes from make_music.py (the 8-bit chip() tracks are retired)
-    win_music()
+    # music (win jingle included) comes from make_music_sa3.py; win_music() / chip() are kept for reference only
     world_ambience()
     wind()
     rain()

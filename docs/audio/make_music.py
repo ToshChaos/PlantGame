@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Overgrown music (replaces the 8-bit chip tracks): warm acoustic-style tunes for nature / ruins / water levels.
+"""Overgrown music, pure-python fallback (SUPERSEDED: the shipped tracks are Stable Audio 3 loops from make_music_sa3.py).
+Kept so the game can get music without the 7 GB model; it skips any track that ships as .ogg (delete the .ogg + keep its
+.meta renamed to .wav to switch a track back).
+
+Warm acoustic-style tunes for nature / ruins / water levels.
 
 Pure python, deterministic. Voices: harp / kalimba / marimba / music-box plucks, a soft flute, a sine pad, a round bass,
 hand-drum + shaker + water drops. Melodies are built from the mode's pentatonic notes (always consonant), phrased A A' B A'',
@@ -261,4 +265,7 @@ def all_tracks(only=None):
 
 
 if __name__ == "__main__":
+    shipped = [n for n in (sys.argv[1:] or []) if os.path.exists(os.path.join(ROOT, "Music", n + ".ogg"))]
+    if shipped or (not sys.argv[1:] and any(f.endswith(".ogg") for f in os.listdir(os.path.join(ROOT, "Music")))):
+        sys.exit("Music ships as Stable Audio .ogg loops (make_music_sa3.py); this would add duplicate .wav clips: " + (", ".join(shipped) or "all"))
     all_tracks(sys.argv[1:] or None)

@@ -275,7 +275,10 @@ namespace PlantGame.Editor
                 s.loadType = music ? AudioClipLoadType.Streaming : ambience ? AudioClipLoadType.CompressedInMemory : AudioClipLoadType.DecompressOnLoad;
                 s.compressionFormat = music ? AudioCompressionFormat.Vorbis : AudioCompressionFormat.ADPCM;
                 s.quality = 0.6f;
-                imp.defaultSampleSettings = s; imp.forceToMono = !ambience; imp.loadInBackground = music;   // the ambience clips are mono already: Force To Mono would also normalise them, 2-4x louder
+                // the ambience clips are mono already: Force To Mono would also normalise them, 2-4x louder. Music (Stable Audio,
+                // docs/audio/make_music_sa3.py) is stereo and exported at -16 LUFS: no mono fold, no normalise.
+                bool tune = music && Path.GetFileName(path).StartsWith("music_");   // amb_rain / amb_wind stay mono + normalised
+                imp.defaultSampleSettings = s; imp.forceToMono = !ambience && !tune; imp.loadInBackground = music;
                 imp.SaveAndReimport();
             }
         }
@@ -325,7 +328,8 @@ namespace PlantGame.Editor
             foreach (var kv in groups) am.sfx.Add(new AudioManager.Entry { name = kv.Key, clips = kv.Value.ToArray() });
         }
 
-        static AudioClip Clip(string rel) => AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/" + rel + ".wav");
+        static AudioClip Clip(string rel) =>
+            AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/" + rel + ".ogg") ?? AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/" + rel + ".wav");
 
         /// <summary>Title.unity: sky, camera and the TitleMenu (level select, random level, seed codes).</summary>
         [MenuItem("PlantGame/Scenes/Title", false, 32)]

@@ -71,3 +71,31 @@ restore it from git history (commit before that date) if the export settings eve
 - **Verified in Blender (T02):** the exporter writes `Test_Asym.fbx`; the `_NN` stripping works and names are restored; validation passes on a plant skeleton.
 - **Verified in Unity 6000.6.5f1 (Test_Asym round trip):** scale 1:1, no X mirror (arm +X, nub +Z) with `axis_forward='Z'`, `growth_t` readable from vertex colour R and drives the grow shader. 
 - FBX is the default format; glTF only if vertex colours misbehave.
+
+## Music (Stable Audio 3 via audio-studio-mcp)
+All `music_*` clips in `Game/Assets/Audio/Music` are Stable Audio 3 loops made with
+[audio-studio-mcp](https://github.com/kanaworksai-hue/audio-studio-mcp) (local, Apple Silicon / MLX, medium model,
+Stability AI Community License). SFX and the `amb_*` beds are still synthesised by `docs/audio/make_audio.py`.
+- **Install (done once):** `~/Projects/AudioStudio` holds the runtime (`runtime/`), the Hugging Face cache with the
+  weights (`hf-cache/`, 7.4 GB) and every generated file (`outputs/`, each with a `.json` sidecar: prompt, seed, settings).
+  The desktop app starts the server from `~/Library/Application Support/Claude/claude_desktop_config.json`
+  (`audio-studio`: `uvx --python 3.11 audio-studio-mcp` with `HF_HUB_CACHE`, `AUDIO_STUDIO_HOME`,
+  `AUDIO_STUDIO_OUTPUT_DIR`, `AUDIO_STUDIO_FFMPEG` pointing there); sessions started after that have the
+  `mcp__audio-studio__*` tools (`generate_audio`, `edit_audio`, `process_audio`, `unload_models`; `generate_song` needs the
+  optional YuE2 setup, not installed). Re-run setup: `uvx --python 3.11 audio-studio-mcp setup` with the same env vars.
+- **Scripts:** `docs/audio/make_music_sa3.py` holds every prompt, BPM, seed, chosen take and loop window;
+  `docs/audio/sa3_client.py` runs the same server over stdio, so the music rebuilds from a plain shell:
+  `python3 make_music_sa3.py gen` (3 takes per track, ~65 s per track on an M3 Pro), `uv run --python 3.11 --with numpy
+  --with soundfile --with librosa python make_music_sa3.py loops` (scores each take's best loop window),
+  `python3 make_music_sa3.py build` (writes `<track>.ogg`, keeps the old clip's `.meta` so the GUID and every scene
+  reference stay). Same seed = same audio on a Mac.
+- **Loops:** each take is 150 s; the loop is a whole number of bars cut from its middle (start on a beat, 2-12 bars in,
+  ending 12 s before the take does, so the model's intro and ending are skipped) and closed with a 2 s crossfade.
+  Picked by seam similarity (log-mel + chroma) and no quiet dips inside the window, then checked on a spectrogram.
+- **Level:** -16 LUFS integrated, true peak under -0.5 dBTP, stereo 44.1 kHz Ogg Vorbis (q 0.5, ~1.7 MB per track).
+  Unity imports `music_*` without Force To Mono / Normalize (`MainSceneBuilder.SetupAudioImports`), so the exported level
+  is what plays; the old synth tracks sat at -13 .. -17 LUFS after Unity's normalise, so the mix against SFX is unchanged.
+- **Prompting:** English, one or two sentences, genre -> lead instruments -> supporting layers -> rhythm -> mood; BPM as
+  a parameter; no vocal words. Keep the palette of the art bible (harp, pads, soft acoustic instruments) and give each
+  level its own character. `make_music.py` (pure-python synth) is the model-free fallback; it refuses to run while
+  the `.ogg` tracks are in place.

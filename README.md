@@ -48,7 +48,8 @@ the seed field of **Generate level** and the same world is built: same islands, 
   water access and side islands, then a validator that simulates the watering can so every level is beatable.
 - Themes with their own sky and weather (sunny, rain, autumn, snow, fog, sunset, sunrise), wind gusts, four goal types
   (flag, golden fruit, gate, campfire).
-- 8-bit music per level, ambience that matches its source, surface footsteps, synthesized SFX.
+- A music loop per level and theme (harp, pads and soft acoustic instruments, generated locally with Stable Audio 3,
+  `docs/audio/make_music_sa3.py`), ambience that matches its source, surface footsteps, synthesized SFX.
 
 ## Getting started
 1. Open `Game/` in Unity Hub with **Unity 6000.6.9f1** (URP).
@@ -90,7 +91,8 @@ Helpers: **Test > Game View: Phone 2340x1080** (reference phone), **Test > Touch
   (`docs/pipeline.md`). Raw exports and downloaded packs are git-ignored.
 - `docs/`: art bible, pipeline, controls, mobile design, QA checklist, test seeds, bug list, task log.
 
-## Credits (third-party art)
+## Credits (third-party art and audio)
 Full list with licences: `Game/Assets/ThirdParty/LICENSES.md`.
 - Quaternius Stylized Nature MegaKit (CC0), https://quaternius.com
 - FreeStylized Ruins Modular Kit 01 (royalty free), https://freestylized.com
+- Music generated with Stable Audio 3 by Stability AI (Stability AI Community License), via audio-studio-mcp
