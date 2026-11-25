@@ -18,6 +18,8 @@ namespace PlantGame.Core
         public float size = 0.85f;
         [Tooltip("A pickup this much beyond reach shows its seed colour (thin) when the player faces it.")] public float earlyColourExtra = 2f;
         public float earlyColourAngle = 40f;
+        [Tooltip("An unfocused yellow / orange circle or pickup diamond this close (m) is hidden unless the player faces it.")] public float behindRadius = 3f;
+        [Tooltip("...within this angle (degrees) of the facing direction.")] public float behindAngle = 30f;
         [Tooltip("Pickup diamonds float this much higher than use circles, clear of the hovering item.")] public float pickupLift = 0.5f;
         [Tooltip("A beanstalk / bridge circle in reach turns purple only while the player faces it within this angle.")] public float travelFacingAngle = 30f;
         public Color nearColor = new Color(1f, 0.85f, 0.2f, 0.95f);
@@ -157,6 +159,8 @@ namespace PlantGame.Core
                 bool slim = waterRing || wetGoal || (soilRing ? !ready : water && !close && !focused);
                 var sprite = pickup ? (thick ? UiSprites.DiamondThick : UiSprites.DiamondThin) : slim ? UiSprites.RingThin : soilRing ? UiSprites.RingSlim : UiSprites.Ring;
                 var colour = focused ? rdy : near;
+                // yellow / orange markers and pickup diamonds: nothing drawn for what is close but behind the player
+                if (!focused && (pickup || colour == nearColor || colour == SoilFar) && !water && BehindPlayer(own)) continue;
                 if (water && !slim && ready) thickRefill = true;
                 if (t.interactable is GoalFlag { kind: GoalKind.Gate } gate)
                 {   // the portal fills the middle of a gate: one circle in front of it and one behind it (centred) instead
@@ -280,6 +284,20 @@ namespace PlantGame.Core
             var f = PlantGame.Player.TouchInput.Active && _pi.Sensor.facing != null ? _pi.Sensor.facing : _cam.transform;
             Vector3 fwd = f.forward; fwd.y = 0f;
             return fwd.sqrMagnitude > 1e-4f && Vector3.Angle(fwd, to) <= travelFacingAngle;
+        }
+
+        /// <summary>True when the thing is within behindRadius of the player (flat) and outside behindAngle of the facing direction.</summary>
+        bool BehindPlayer(Bounds bounds)
+        {
+            Vector3 me = transform.position;
+            Vector3 closest = bounds.ClosestPoint(me);
+            Vector3 near = closest - me; near.y = 0f;
+            if (near.sqrMagnitude > behindRadius * behindRadius) return false;
+            Vector3 to = bounds.center - me; to.y = 0f;
+            if (near.sqrMagnitude < 1e-4f || to.sqrMagnitude < 0.25f) return false;   // standing on / right at it
+            var f = PlantGame.Player.TouchInput.Active && _pi.Sensor.facing != null ? _pi.Sensor.facing : _cam.transform;
+            Vector3 fwd = f.forward; fwd.y = 0f;
+            return fwd.sqrMagnitude > 1e-4f && Vector3.Angle(fwd, to) > behindAngle;
         }
 
         /// <summary>True when the point stands on the bridge between its two ends (along it, near its width, near its height).</summary>
