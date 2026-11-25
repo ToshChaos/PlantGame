@@ -995,16 +995,16 @@ namespace PlantGame.World
                 if (fruitMesh != null) Fruit(parent, "Puffball" + i, p, sc[i], fruitMesh, fruit != null ? fruit : _white, Quaternion.Euler((float)(rnd.NextDouble() - 0.5) * 14f, (float)rnd.NextDouble() * 360f, (float)(rnd.NextDouble() - 0.5) * 14f));
                 else Prim("Puffball" + i, PrimitiveType.Sphere, parent, p, Vector3.one * 0.45f * sc[i], fruit != null ? fruit : _white, false);
             }
-            // red toadstools with white spots among the puffballs, like the grown mushroom patch
-            var red = Kit.Mat("M_BerryRed") ?? _pink;
+            // sky-blue toadstools with white spots among the puffballs, like the grown mushroom patch
+            var capMat = Kit.Mat("M_MushroomCap") ?? Kit.Mat("M_BerryRed") ?? _pink;
             float[] rs = { 1.6f, 1.2f, 0.9f };
             for (int i = 0; i < rs.Length; i++)
             {
                 float a = 4.1f + i * 1.7f + (float)rnd.NextDouble() * 0.5f, d = 1.3f + 0.25f * i + (float)rnd.NextDouble() * 0.3f, s = rs[i];
                 var b = pos + new Vector3(Mathf.Cos(a) * d, 0f, Mathf.Sin(a) * d);
                 float capY = 0.62f * s, capR = 0.42f * s, capH = 0.3f * s;     // cap: a domed ellipsoid sitting on the stalk
-                Prim("RedStalk" + i, PrimitiveType.Cylinder, parent, b + Vector3.up * 0.33f * s, new Vector3(0.2f * s, 0.33f * s, 0.2f * s), _white, false);
-                Prim("RedCap" + i, PrimitiveType.Sphere, parent, b + Vector3.up * capY, new Vector3(capR * 2f, capH * 2f, capR * 2f), red, false);
+                Prim("ToadstoolStalk" + i, PrimitiveType.Cylinder, parent, b + Vector3.up * 0.33f * s, new Vector3(0.2f * s, 0.33f * s, 0.2f * s), _white, false);
+                Prim("ToadstoolCap" + i, PrimitiveType.Sphere, parent, b + Vector3.up * capY, new Vector3(capR * 2f, capH * 2f, capR * 2f), capMat, false);
                 for (int k = 0; k < 6; k++)
                 {
                     float ka = k * 1.047f + i, kr = k == 5 ? 0f : capR * 0.55f;

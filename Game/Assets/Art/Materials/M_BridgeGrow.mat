@@ -43,6 +43,7 @@ Material:
     - _DetailStrength: 1
     - _FrontGlowStrength: 1.5
     - _FrontGlowWidth: 0.02
+    - _GillGlow: 0.3
     - _GlowPulse: 0.7
     - _GradientEnd: 1
     - _GradientStart: 0.35
@@ -59,7 +60,7 @@ Material:
     m_Colors:
     - _BaseColor: {r: 0.3647059, g: 0.7058824, b: 0.41960785, a: 1}
     - _Bend: {r: 0, g: 0, b: 0, a: 0}
-    - _CapColor: {r: 0.8392157, g: 0.27058825, b: 0.23921569, a: 1}
+    - _CapColor: {r: 0.34333333, g: 0.5572549, b: 0.75705886, a: 1}
     - _FlowerColor: {r: 0.9490196, g: 0.78431374, b: 0.29411766, a: 1}
     - _RimColor: {r: 0.4862745, g: 0.9490196, b: 0.9019608, a: 1}
     - _ShadeColor: {r: 0.18431373, g: 0.49019608, b: 0.30980393, a: 1}

@@ -44,6 +44,7 @@ Shader "PlantGame/PlantGrow"
         _Sway ("Leaf / flower sway (m, needs part ids)", Range(0, 0.1)) = 0.022
         _GlowPulse ("Flower-centre glow pulse (needs part ids)", Range(0, 2)) = 0.7
         _BloomWindow ("Flower opening (growth after the front reaches a flower)", Range(0.01, 0.3)) = 0.15
+        _GillGlow ("Glow under mushroom caps (rim colour, part ids .88-.97)", Range(0, 2)) = 0
         [HideInInspector] _Bend ("Stalk bend: tip offset x, z (object space, m), stalk height (z); set per plant by PlantInstance", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Squash ("Cap squash: object-space point (xyz), depth in m (w); set per plant by PlantInstance", Vector) = (0, 0, 0, 0)
     }
@@ -80,6 +81,7 @@ Shader "PlantGame/PlantGrow"
             float _Sway;
             float _GlowPulse;
             float _BloomWindow;
+            float _GillGlow;
             float4 _Squash;
             float4 _Bend;
         CBUFFER_END
@@ -280,14 +282,16 @@ Shader "PlantGame/PlantGrow"
                 float3 albedo = lerp(_BaseColor.rgb, _TipColor.rgb, h);
                 if (_PartColors > 0.5)
                 {
-                    // part id from the bakes: 0 deck, .34 vines, .67 leaves, ~.8 yellow flowers, ~.92 mushroom caps (platform), 1 blossoms / white
+                    // part id from the bakes: 0 beanstalk stalk, .1-.12 bridge walking surface, .34 vines, .67 leaves, ~.8 yellow flowers,
+                    // ~.92 mushroom caps (platform), 1 blossoms / white
                     float3 deck = _ShadeColor.rgb * 1.15;
+                    float3 walk = lerp(_BaseColor.rgb, _TipColor.rgb, 0.45);   // light, so the path reads against the drop (art bible)
                     float3 vine = _BaseColor.rgb;
                     float3 leaf = lerp(_BaseColor.rgb, _TipColor.rgb, 0.4);
                     float3 blossom = _TipColor.rgb;
                     float3 mist = float3(0.749, 0.851, 0.933);   // T40: flower inner petals, mist blue
                     float3 glow = _RimColor.rgb * 1.15;           // T40: glowing flower centre
-                    albedo = IN.part > 0.9975 ? blossom : IN.part > 0.99 ? glow : IN.part > 0.98 ? blossom : IN.part > 0.97 ? mist : IN.part > 0.88 ? _CapColor.rgb : IN.part > 0.72 ? _FlowerColor.rgb : IN.part > 0.5 ? leaf : IN.part > 0.17 ? vine : deck;
+                    albedo = IN.part > 0.9975 ? blossom : IN.part > 0.99 ? glow : IN.part > 0.98 ? blossom : IN.part > 0.97 ? mist : IN.part > 0.88 ? _CapColor.rgb : IN.part > 0.72 ? _FlowerColor.rgb : IN.part > 0.5 ? leaf : IN.part > 0.17 ? vine : IN.part > 0.05 ? walk : deck;
                 }
 
                 albedo *= SurfaceDetail(IN.positionOS, IN.part, _PartColors, N);
@@ -297,7 +301,13 @@ Shader "PlantGame/PlantGrow"
                 float3 color = lit * 0.9 + ambient * 0.6;
 
                 float rim = pow(1.0 - saturate(dot(N, V)), _RimPower) * _RimStrength;
+                // caps and basins (part .88-.97) are broad, flat and mostly seen edge-on: the full rim floods them cyan, so they keep a third
+                if (_PartColors > 0.5 && IN.part > 0.88 && IN.part < 0.97) rim *= 0.35;
                 color += _RimColor.rgb * rim;
+
+                // Gills: the underside of a mushroom cap glows softly (seen from below, where the player jumps up from).
+                if (_PartColors > 0.5 && IN.part > 0.88 && IN.part < 0.97)
+                    color += _RimColor.rgb * (_GillGlow * smoothstep(0.15, 0.75, -N.y));
 
                 // The glowing flower centres (part .99 - .9975) pulse softly, each on its own beat.
                 if (_PartColors > 0.5 && IN.part > 0.99 && IN.part <= 0.9975)

@@ -10,7 +10,7 @@ The plant grows along Blender +Z (= Unity +Y) as a mushroom patch: N convex caps
 pad k at height (k+1)/N * Rise, angle start + k*Twist (+ wobble), radius Reach * (0.25 + 0.75 k/(N-1)). There is no central stem: every cap has
 its own stalk, added at bake time (`add_stalks`), which rises from the planting spot and leans out to its cap. White spots sit on every cap;
 variants with two caps get a small decorative mushroom (padi -1, no collider). The sprout is two puffballs at the planting spot.
-growth_t: R = 0.085 + 0.915 * z / Rise (the sprout owns R <= 0.075), G = part id (1 stalks + white spots, .92 caps = red in the shader), B = sway weight
+growth_t: R = 0.085 + 0.915 * z / Rise (the sprout owns R <= 0.075), G = part id (1 stalks + white spots, .92 caps = blue in the shader (_CapColor, Palette.MushroomCap)), B = sway weight
 (0 everywhere: caps, spots and stalks never sway; they only squash), A = 1 (no flowers).
 Extra float attribute `padi` (pad index, pads only) is used by the bake to build COL_ boxes and by the jump check; FBX does not export it.
 Reuses the node helpers and preview material of plants_bridge.py.
@@ -337,7 +337,7 @@ def add_stalks(me, pads, rise):
         v[col] = (0.085 + 0.915 * max(0.0, min(1.0, v.co.z / rise)), 1.0, 0.0, 1.0)
         if padl is not None:
             v[padl] = -1.0
-    # the sprout: two small puffball mushrooms at the planting spot (one white and round, one taller, oval and red). Visible at growth 0.08
+    # the sprout: two small puffball mushrooms at the planting spot (one white and round, one taller, oval and cap-coloured). Visible at growth 0.08
     def blob(centre, radii, part, segs=14):
         res = bmesh.ops.create_uvsphere(bm, u_segments=segs, v_segments=10, radius=1.0)
         bmesh.ops.scale(bm, vec=radii, verts=res['verts'])
@@ -357,7 +357,7 @@ def add_stalks(me, pads, rise):
     blob((-0.45, -0.1, 0.34), (0.2, 0.2, 0.18), 1.0)             # round white puffball
     blob((-0.45, -0.1, 0.23), (0.18, 0.18, 0.04), 1.0)
     post((0.35, 0.15), 0.1, 0.55, 1.0)
-    blob((0.35, 0.15, 0.85), (0.27, 0.27, 0.42), 0.92)            # taller oval red one
+    blob((0.35, 0.15, 0.85), (0.27, 0.27, 0.42), 0.92)            # taller oval one in the cap colour
     blob((0.35, 0.15, 0.58), (0.3, 0.3, 0.05), 1.0)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[first:])
     for f in bm.faces[first:]:

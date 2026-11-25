@@ -45,6 +45,7 @@ namespace PlantGame.Editor
                 SetLit(m, new Color(1f, 0.7f, 0.16f), 0.65f); SetTextured(m, "T_GoldFruit", 1.2f);
                 SetEmission(m, new Color(1f, 0.55f, 0.1f) * 0.2f);
             });
+            Make("M_MushroomCap", lit, m => SetLit(m, Palette.MushroomCap, 0.3f));   // the mushroom seed source's toadstools, like the grown caps
             Make("M_Bark", lit, m => { SetLit(m, Palette.Bark, 0.1f); SetTextured(m, "T_Bark", 1.2f); });
             Make("M_Soil", lit, m => { SetLit(m, Palette.Soil, 0.05f); SetTextured(m, "T_Soil", 1.4f); });
             Make("M_Crystal", lit, m =>
@@ -84,7 +85,7 @@ namespace PlantGame.Editor
                     m.SetColor("_TipColor", Palette.CloudWhite);
                     m.SetColor("_ShadeColor", Palette.Moss);
                     m.SetColor("_RimColor", Palette.GlowCyan);
-                    m.SetColor("_CapColor", Palette.MushroomRed);
+                    m.SetColor("_CapColor", Palette.MushroomCap);
                     m.SetColor("_FlowerColor", Palette.FlowerYellow);
                     m.SetFloat("_Growth", 1f);
                 });

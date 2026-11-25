@@ -6,8 +6,8 @@ In Blender (via MCP execute_blender_code):
     build_all()            # node group, preview material, 6 baked variants Plant_Bridge_01..06, saves plants.blend
 
 The bridge grows along Blender +Y (straight in Y, arc in Z, lateral wobble in X), starts at the origin (Anchor).
-growth_t (vertex colour attribute): R = growth 0..1 (= y / Length, monotonic), G = part id (0 deck, .34 vines,
-.67 leaves, 1 blossoms), B = sway weight (0 at a leaf's or flower's root -> 1 at its tip; 0 on everything that must not move),
+growth_t (vertex colour attribute): R = growth 0..1 (= y / Length, monotonic), G = part id (.1 deck strands, .12 slats: the light walking surface;
+.34 vines, .67 leaves, 1 blossoms), B = sway weight (0 at a leaf's or flower's root -> 1 at its tip; 0 on everything that must not move),
 A = flower opening (the growth_t of the flower's centre, < 1; 1 = not a flower). Flowers also carry their centre in two UV maps
 (`UVMap` = Blender x, z; `UVPivotY` = Blender y, 0), so the shader can open each one round its own centre (Unity object space x, y, z).
 Palette lookup by G happens in the shader (M_PlantGrow); the Blender preview material M_Bridge_Preview mirrors it.
@@ -23,6 +23,7 @@ SPROUT_LEN = 2.7        # user request: the sprout is about 3x the first version
 GROUP = 'GN_Plant_Bridge'
 MAT = 'M_Bridge_Preview'
 SEGMENTS = 24
+FINE_STEP = 0.25        # the twisting vines (deck wraps, edge braids) sample their path every 0.25 m: at 24 points they showed as zig-zags
 FLOWER_OPEN_MAX = 0.99   # vertex colour A of a flower never reaches 1 (1 = not a flower)
 
 # per-variant silhouette: leaf shape and flower shape (see leaf_shape / flower_spec)
@@ -207,7 +208,7 @@ def make_material():
     sep = nt.nodes.new('ShaderNodeSeparateColor')
     ramp = nt.nodes.new('ShaderNodeValToRGB')
     ramp.color_ramp.interpolation = 'CONSTANT'
-    cols = [(0.0, '#2F7D4F'), (0.17, '#5DB46B'), (0.5, '#9BE0A8'), (0.72, '#F2C84B'), (0.88, '#D6453D'), (0.97, '#F4F8F6')]   # 0.72-0.88 yellow flowers, 0.88-0.97 red mushroom caps (platform)
+    cols = [(0.0, '#2F7D4F'), (0.05, '#A1D3AA'), (0.17, '#5DB46B'), (0.5, '#9BE0A8'), (0.72, '#F2C84B'), (0.88, '#578EC1'), (0.97, '#F4F8F6')]   # 0.05-0.17 light walking surface (bridge deck), 0.72-0.88 yellow flowers, 0.88-0.97 blue mushroom caps (platform)
     el = ramp.color_ramp.elements
     el[0].position, el[1].position = cols[0][0], cols[-1][0]
     for p, _ in cols[1:-1]:
@@ -263,6 +264,9 @@ def build_group(style=None):
                b.m('MULTIPLY', b.m('SUBTRACT', sw2.outputs['Fac'], 0.5), b.m('MULTIPLY', 0.3, s)))
     moved = b.make('GeometryNodeSetPosition', {'Geometry': res, 'Offset': b.xyz(lat, 0, lift)})
     base = b.make('GeometryNodeSetCurveNormal', {'Curve': moved}, mode='Z_UP')
+    # the same path, sampled finely (the offsets are fields of the line's position and parameter, so both curves coincide)
+    res_f = b.make('GeometryNodeResampleCurve', {'Curve': line, 'Count': b.m('MAXIMUM', b.m('ROUND', b.m('DIVIDE', length, FINE_STEP)), SEGMENTS)}, mode='COUNT')
+    base_f = b.make('GeometryNodeSetCurveNormal', {'Curve': b.make('GeometryNodeSetPosition', {'Geometry': res_f, 'Offset': b.xyz(lat, 0, lift)})}, mode='Z_UP')
 
     tan = b.make('GeometryNodeInputTangent').outputs[0]
     nor = b.make('GeometryNodeInputNormal').outputs[0] if False else b.xyz(0, 0, 1)
@@ -286,25 +290,25 @@ def build_group(style=None):
                     b.vm('SCALE', up, b.m('ADD', -0.13, b.m('MULTIPLY', b.m('COSINE', ang), 0.045))))
         sp = b.make('GeometryNodeSetPosition', {'Geometry': base, 'Offset': offs})
         sm = b.make('GeometryNodeCurveToMesh', {'Curve': sp, 'Profile Curve': strand_circ, 'Fill Caps': True})
-        deck_parts.append(store_part(sm, 0.0).outputs[0])
+        deck_parts.append(store_part(sm, 0.1).outputs[0])   # walking surface: light (art bible: walkable light against the drop)
     # two thin vines that zig-zag across the whole width, weaving over and under the strands
     for k in (0.0, math.pi):
         ang = b.m('ADD', b.m('MULTIPLY', t, b.m('MULTIPLY', length, 2.2)), k)
         offs = b.vm('ADD', b.vm('SCALE', side, b.m('MULTIPLY', b.m('MULTIPLY', width, 0.5), b.m('SINE', ang))),
                     b.vm('SCALE', up, b.m('ADD', -0.06, b.m('MULTIPLY', b.m('COSINE', b.m('MULTIPLY', ang, 2.0)), 0.07))))
-        wp = b.make('GeometryNodeSetPosition', {'Geometry': base, 'Offset': offs})
+        wp = b.make('GeometryNodeSetPosition', {'Geometry': base_f, 'Offset': offs})
         wm = b.make('GeometryNodeCurveToMesh', {'Curve': wp, 'Profile Curve': wrap_circ, 'Fill Caps': True})
         deck_parts.append(store_part(wm, 0.34).outputs[0])
     deck = b.make('GeometryNodeJoinGeometry')
     for dpart in deck_parts:
         tree.links.new(dpart, deck.inputs[0])
 
-    # ---- woven slats across the deck (vine bundles), every ~0.4 m, sitting just above the path
-    rib_pts = b.make('GeometryNodeCurveToPoints', {'Curve': base, 'Count': b.m('MAXIMUM', b.m('ROUND', b.m('DIVIDE', length, 0.9)), 4.0)}, mode='COUNT')
-    rib_geo = b.make('GeometryNodeMeshCube', {'Size': b.xyz(b.m('MULTIPLY', width, 0.98), 0.07, 0.05)})
+    # ---- woven slats across the deck (vine bundles), every ~0.45 m, sitting just above the path (was every 0.9 m: the deck read as a net)
+    rib_pts = b.make('GeometryNodeCurveToPoints', {'Curve': base, 'Count': b.m('MAXIMUM', b.m('ROUND', b.m('DIVIDE', length, 0.45)), 4.0)}, mode='COUNT')
+    rib_geo = b.make('GeometryNodeMeshCube', {'Size': b.xyz(b.m('MULTIPLY', width, 0.98), 0.16, 0.05)})
     rib_rot = b.make('FunctionNodeRandomValue', {'Min': (0, 0, -0.18), 'Max': (0, 0, 0.18), 'Seed': b.m('ADD', seed, 41)}, data_type='FLOAT_VECTOR')
     ribs = b.make('GeometryNodeInstanceOnPoints', {'Points': rib_pts.outputs['Points'], 'Instance': rib_geo, 'Rotation': b.en(rib_rot)})
-    ribs = store_part(ribs, 0.34, 'INSTANCE')
+    ribs = store_part(ribs, 0.12, 'INSTANCE')   # walking surface too, but not part of the collider centreline (see bake_variant)
 
     # ---- rails and braided strands, both sides
     circ = b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 5, 'Radius': 0.045})
@@ -325,7 +329,7 @@ def build_group(style=None):
             ang = b.m('ADD', ph, k)
             wob = b.vm('ADD', b.vm('SCALE', side, b.m('MULTIPLY', b.m('COSINE', ang), 0.15)),
                        b.vm('SCALE', up, b.m('MULTIPLY', b.m('SINE', ang), 0.15)))
-            st = b.make('GeometryNodeSetPosition', {'Geometry': base, 'Offset': b.vm('ADD', edge, wob)})
+            st = b.make('GeometryNodeSetPosition', {'Geometry': base_f, 'Offset': b.vm('ADD', edge, wob)})
             m = b.make('GeometryNodeCurveToMesh', {'Curve': st, 'Profile Curve': circ_thin, 'Fill Caps': True})
             parts.append(store_part(m, 0.34).outputs[0])
 
@@ -496,9 +500,9 @@ def bake_variant(n, offset_x=0.0):
     me.materials.clear()
     me.materials.append(bpy.data.materials[MAT])  # contract: one material slot
     shade_by_angle(me)
-    # deck centreline from vertices with part id 0 (G channel)
+    # deck centreline from the deck strands (part id .1 in G; the slats are .12 and stay out, so the colliders sit where they always did)
     ca = me.color_attributes['growth_t']
-    deck = [(v.co.copy(), ca.data[i].color[0]) for i, v in enumerate(me.vertices) if ca.data[i].color[1] < 0.1]
+    deck = [(v.co.copy(), ca.data[i].color[0]) for i, v in enumerate(me.vertices) if abs(ca.data[i].color[1] - 0.1) < 0.005]
     nseg = max(6, int(p['Length'] / 1.4))
     bins = [[] for _ in range(nseg + 1)]
     for co, tt in deck:

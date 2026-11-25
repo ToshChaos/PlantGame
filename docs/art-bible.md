@@ -14,6 +14,7 @@ Read time: ~2 minutes. Owner: A6 (T01). Palette source of truth in code: `Script
 | Seed lime | `#B8E35F` | the basic (vine) seed: must read against the grass |
 | Moss | `#2F7D4F` | shaded foliage, undersides, ambient ground bounce |
 | Glow cyan | `#7CF2E6` | **magic and accent only**: growth front, rim light, water edge, crystals. Never a base colour. |
+| Mushroom cap | `#578EC1` | mushroom caps (sky blue toward deep blue) with white spots; their gills glow faintly cyan |
 
 Rule of thumb: ~60% mist/cloud/sky, ~30% greens, ~10% glow cyan.
 

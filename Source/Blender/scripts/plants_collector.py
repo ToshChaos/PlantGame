@@ -1,4 +1,4 @@
-"""T28: procedural Water Collector plant (pitcher bloom) + 6 baked variants Plant_Collector_01..06.
+"""T28: procedural Water Collector plant (agave / tank bromeliad) + 6 baked variants Plant_Collector_01..06.
 
 In Blender (via MCP execute_blender_code):
     S = '/Users/anton.podkletnov/Projects/PlantGame/Source/Blender/scripts/'
@@ -7,10 +7,12 @@ In Blender (via MCP execute_blender_code):
     build_all()            # 6 variants, validation-ready, saves plants.blend; then export_collections([...Plant_Collector_NN...])
 
 Deviation from the task text: built with bmesh from per-seed parameters instead of a Geometry Nodes group (faster to iterate; the
-variants are still fully procedural and deterministic per seed). Each variant: a curved stem, a double-walled bowl, 5-8 curled
-petals around the rim, 4-6 broad base leaves and cyan dew dots on the rim.
-growth_t (point colour): R = z / height (base -> rim/petal tips), G = part id for the shader palette (.67 stem and leaves, .92 bowl,
-.8 dew dots, 1.0 petals), B = sway weight (only the base leaves sway, bending from the stem foot), A = 1 (no flowers). Reservoir is a separate mesh (a cone frustum from WaterMin up to WaterMax, pivot at its base: 0.45 R
+variants are still fully procedural and deterministic per seed). Each variant (2026-11-25, user request: leaves all the way from the
+bottom, like an agave): a short heart, a low double-walled basin, four tiers of thick pointed succulent leaves growing from the ground
+(outer tiers long and arching out, inner tiers upright round the rim) and cyan dew dots on the rim. The basin sits at 0.4-1.4 m, so
+the water shows at the player's eye height.
+growth_t (point colour): R = z / height (base -> leaf tips), G = part id for the shader palette (.67 heart and the two outer leaf tiers,
+.92 basin and the two inner tiers (collector teal), .8 dew dots), B = sway weight (the outer leaves' tips move a little), A = 1 (no flowers). Reservoir is a separate mesh (a cone frustum from WaterMin up to WaterMax, pivot at its base: 0.45 R
 wide at the bottom, 0.9 R at the top) that Unity scales with the fill level: taller, and wider as well (`WaterCollector.ApplyFill`), because the
 basin is narrow at the bottom. At every fill the water stays inside the basin's outer wall and its edge is hidden in the wall. INTERACT_NN is a trigger box around the bowl. Pivot at Anchor (the soil).
 """
@@ -48,6 +50,7 @@ def variant_params(n):
 class _Mesh:
     def __init__(self):
         self.v, self.f, self.part, self.sw = [], [], [], []
+        self.leaf_faces = []   # faces of the closed agave leaves: bake_variant winds them outward and smooths them
 
     def add(self, co, part, sw=0.0):
         self.v.append(tuple(co)); self.part.append(part); self.sw.append(sw)
@@ -73,7 +76,7 @@ def _build(p):
     H, R, PC, CURL, NL, SR = p['Height'], p['BowlRadius'], p['PetalCount'], p['Curl'], p['Leaves'], p['StemRadius']
     m = _Mesh()
     bowl_h = 0.62 * R + 0.4
-    zb = H * 0.5                                  # bowl base height (top of the stem)
+    zb = 0.32 + 0.05 * H                          # bowl base height: a short heart, so the basin sits low among the leaves
     lean = (rnd.uniform(-0.2, 0.2), rnd.uniform(-0.2, 0.2))
     # ---- stem: curved tube from the soil to the bowl base
     rings = []
@@ -95,60 +98,55 @@ def _build(p):
     for a, b in zip(bowl_rings, bowl_rings[1:]):
         m.bridge(a, b)
     rim_z = zb + bowl_h
-    # ---- the rosette (matches the dew-seed source plant): three rings of fat, pointed, thick leaves growing from the basin and opening
-    # upwards like a cup, tips curling out. Each leaf is a closed lens (ridge on top and below), so it reads as a succulent leaf.
-    top = rim_z
-    def fat_leaf(ang, r0, z0, length, width, tilt, thick, part=0.92):
-        rows = 8
+    # ---- the rosette: an agave / tank bromeliad. Four tiers of thick, fleshy, pointed leaves grow from the ground round the low basin,
+    # the outer ones long and arching out toward the ground, the inner ones shorter and upright round the rim, so the plant is leaves
+    # from the soil up and the water sits in its heart. Outer tiers are leaf green (.67), the two inner tiers the collector teal (.92).
+    # Each leaf is a closed lens (channelled top, keeled underside) wound outward, smooth-shaded.
+    leaf_faces = m.leaf_faces
+
+    def agave_leaf(ang, r0, z0, length, width, tilt0, tilt1, thick, part, sway):
+        rows = 10
         c, sn = math.cos(ang), math.sin(ang)
-        left, mid, right, low = [], [], [], []
+        side_v = (-sn, c)
+        rad, z = r0, z0
+        rows_v = []
         for i in range(rows + 1):
             t = i / rows
-            out = r0 + length * (t * math.sin(math.radians(tilt)) + 0.25 * t * t * math.sin(math.radians(60)))
-            z = z0 + length * t * math.cos(math.radians(tilt)) * (1.0 - 0.12 * t)
-            w = width * math.sin(math.pi * min(1.0, t * 1.0 + 0.05)) ** 0.7 + 0.004
-            ridge = thick * w * (1.0 - 0.3 * t)
-            tr = math.radians(tilt)
-            def at(o, zz, off):
-                return (cx + c * o + off * -sn, cy + sn * o + off * c, zz)
-            left.append(m.add(at(out, z - 0.03 * w, w), part))
-            right.append(m.add(at(out, z - 0.03 * w, -w), part))
-            mid.append(m.add(at(out - math.cos(tr) * ridge, z + math.sin(tr) * ridge, 0.0), part))     # inner (cup-facing) ridge
-            low.append(m.add(at(out + math.cos(tr) * ridge * 0.8, z - math.sin(tr) * ridge * 0.8, 0.0), part))   # outer ridge
-            nonlocal_top[0] = max(nonlocal_top[0], z + math.sin(tr) * ridge)
+            th = math.radians(tilt0 + (tilt1 - tilt0) * t ** 1.4)          # leans further out toward the tip (the weight of the leaf)
+            if i > 0:
+                rad += length / rows * math.sin(th); z += length / rows * math.cos(th)
+            w = width * min(1.0, 0.75 + 1.4 * t) * (1.0 - t) ** 0.6 + 0.03 * (1.0 - t) + 0.025   # broad and fleshy, widest near a fifth, blunt rounded point (no thin spikes)
+            nr, nz = -math.cos(th), math.sin(th)                              # the leaf's upper side (faces the heart and the sky)
+            keel, chan = thick * w, 0.18 * w
+            def at(o_r, o_z, off):
+                return (cx + c * (rad + o_r) + side_v[0] * off, cy + sn * (rad + o_r) + side_v[1] * off, z + o_z)
+            sw = sway * t
+            # cross-section: the two margins, the channelled top a little below them, the keel well below (a V-shaped succulent leaf)
+            ring = [m.add(at(0, 0, w), part, sw), m.add(at(-nr * chan * 0.4, -nz * chan * 0.4, 0), part, sw),
+                    m.add(at(0, 0, -w), part, sw), m.add(at(-nr * keel, -nz * keel, 0), part, sw)]
+            rows_v.append((ring, mathutils.Vector(at(-nr * keel * 0.5, -nz * keel * 0.5, 0))))   # with the cross-section's middle
+        V = lambda i: mathutils.Vector(m.v[i])
         for i in range(rows):
-            for a_, b_ in ((left, mid), (mid, right), (right, low), (low, left)):
-                q = (a_[i], b_[i], b_[i + 1], a_[i + 1])
-                m.f.append(q); m.f.append(q[::-1])
-    nonlocal_top = [top]
-    rings = ((PC + 3, 1.00 * R, -0.05, 1.45 * R, 0.40 * R, 44.0, 0.50), (PC, 1.0 * R, 0.1, 1.45 * R, 0.38 * R, 30.0, 0.50), (max(4, PC - 2), 1.0 * R, 0.2, 1.25 * R, 0.34 * R, 16.0, 0.50))   # r0 >= 0.95 R keeps the leaves out of the water volume
-    for ri, (n_, r0, dz, L, W_, tilt, th) in enumerate(rings):
-        base_z = zb + bowl_h * 0.22 + dz * bowl_h + ri * 0.04
+            (a, ca), (b, cb) = rows_v[i], rows_v[i + 1]
+            mid = (ca + cb) / 2
+            for k in range(4):
+                q = (a[k], a[(k + 1) % 4], b[(k + 1) % 4], b[k])
+                n = (V(q[1]) - V(q[0])).cross(V(q[3]) - V(q[0]))
+                cen = (V(q[0]) + V(q[1]) + V(q[2]) + V(q[3])) / 4
+                if n.dot(cen - mid) < 0:   # wind it outward: the grow shader culls back faces
+                    q = q[::-1]
+                leaf_faces.append(len(m.f)); m.f.append(q)
+    tiers = (   # count, start radius, start height, length, width, tilt at the base / at the tip (degrees from vertical), part, sway
+        (NL + 4, 0.25 * R, 0.05, 0.62 * H + 0.25, 0.40 * H / 2.2, 56.0, 82.0, 0.67, 0.35),
+        (PC + 1, 0.35 * R, 0.16, 0.6 * H + 0.2, 0.38 * H / 2.2, 40.0, 64.0, 0.67, 0.25),
+        (PC + 2, 0.75 * R, zb + 0.15 * bowl_h, 0.5 * H + 0.15, 0.36 * H / 2.2, 26.0, 50.0, 0.92, 0.12),   # these two tiers overlap round the basin and hide its wall,
+        (PC, 0.95 * R, zb + 0.45 * bowl_h, 0.42 * H, 0.30 * H / 2.2, 18.0, 38.0, 0.92, 0.0),              # like the tank of a bromeliad, and open like a vase so the water shows from above
+    )   # every leaf starts outside the water volume (Reservoir: 0.45 R at WaterMin, 0.9 R at WaterMax) and leans outward from there
+    for ti, (n_, r0, z0, L, W_, a0, a1, part, sway) in enumerate(tiers):
         for k in range(n_):
-            ang = (k + 0.5 * ri) / n_ * math.tau + rnd.uniform(-0.08, 0.08)
-            fat_leaf(ang, r0, base_z, L * rnd.uniform(0.92, 1.08), W_ * rnd.uniform(0.92, 1.1), tilt + rnd.uniform(-5, 5), th)
-    top = nonlocal_top[0]
-    # a few bright dew drops resting on the leaves are added below with the other dew dots
-    # ---- base leaves: broad curved blades lying outward from the stem foot
-    for k in range(NL):
-        ang = k / NL * math.tau + rnd.uniform(-0.25, 0.25)
-        L = rnd.uniform(0.9, 1.4); W = rnd.uniform(0.28, 0.42)
-        cols = 8
-        left, mid, right = [], [], []
-        for s_ in range(cols):
-            t = s_ / (cols - 1)
-            out = 0.12 + L * t
-            z = 0.06 + 0.5 * math.sin(t * math.pi * 0.7) * (1.0 - 0.3 * t)
-            w = W * math.sin(min(1.0, t * 1.1 + 0.08) * math.pi) + 0.01
-            ripple = 0.025 * math.sin(t * 17.0 + k)                      # T67: wavy margin
-            c, sn = math.cos(ang), math.sin(ang)
-            left.append(m.add((c * out - sn * w, sn * out + c * w, z - 0.12 * w + ripple), 0.67, t))   # sway weight: 0 at the stem foot, 1 at the tip
-            mid.append(m.add((c * out, sn * out, z + 0.05), 0.67, t))
-            right.append(m.add((c * out + sn * w, sn * out - c * w, z - 0.12 * w - ripple), 0.67, t))
-        for s_ in range(cols - 1):
-            for a_, b_ in ((left, mid), (mid, right)):
-                m.f.append((a_[s_], b_[s_], b_[s_ + 1], a_[s_ + 1]))
-                m.f.append((a_[s_ + 1], b_[s_ + 1], b_[s_], a_[s_]))
+            ang = (k + 0.5 * (ti % 2)) / n_ * math.tau + rnd.uniform(-0.1, 0.1)
+            agave_leaf(ang, r0, z0, L * rnd.uniform(0.9, 1.08), W_ * rnd.uniform(0.9, 1.1), a0 + rnd.uniform(-5, 5), a1 + rnd.uniform(-5, 6), 0.42, part, sway)
+    top = max(v[2] for v in m.v)
     # ---- dew dots on the rim: little octahedra, cyan accent
     for k in range(8):
         ang = k / 8 * math.tau + 0.2
@@ -201,9 +199,10 @@ def bake_variant(n, offset_x=0.0):
         ca.data[i].color = (max(0.0, min(1.0, co[2] / top)), part, sw, 1.0)
     me.materials.append(make_material())
     nstem = 13 * SEG
-    for poly in me.polygons:   # T67: smooth the stem and the bowl (two-sided leaves / petals share verts, so they stay flat)
+    leafset = set(m.leaf_faces)
+    for fi, poly in enumerate(me.polygons):   # smooth the heart, the basin and the closed agave leaves
         vs = poly.vertices
-        poly.use_smooth = all(v < nstem for v in vs) or all(m.part[v] == 0.92 for v in vs)
+        poly.use_smooth = fi in leafset or all(v < nstem for v in vs) or (all(m.part[v] == 0.92 for v in vs) and fi < min(leafset, default=len(me.polygons)))
     coll = bpy.data.collections.new(name)
     bpy.context.scene.collection.children.link(coll)
     main = bpy.data.objects.new(name, me)
@@ -237,7 +236,7 @@ def bake_variant(n, offset_x=0.0):
     res.location = (cx, cy, zmin)
     # trigger box around the bowl and petals + a small body collider
     _box('INTERACT_' + nn, (cx, cy, info['zb'] + info['bowl_h'] * 0.6), (R * 3.2, R * 3.2, info['bowl_h'] * 1.8), main, coll)
-    _box('COL_%s_0@C' % nn, (cx * 0.5, cy * 0.5, info['zb'] * 0.5), (0.4, 0.4, info['zb']), main, coll)
+    _box('COL_%s_0@C' % nn, (cx, cy, info['rim_z'] * 0.5), (R * 1.7, R * 1.7, info['rim_z']), main, coll)   # the low basin: the player stands on it instead of in the water
     main['kind'] = 'Collector'
     main['params'] = str({k: round(v, 3) if isinstance(v, float) else v for k, v in p.items()})
     return main

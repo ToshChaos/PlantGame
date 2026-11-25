@@ -15,8 +15,11 @@ namespace PlantGame.Core
         public static readonly Color SeedBamboo = Hex("6BE23B");
         public static readonly Color SeedBean = Hex("8B4FD6");
         public static readonly Color SeedSucculent = Hex("2DBDAA");
-        /// <summary>Mushroom caps (platform plant): red with white spots, white stalks.</summary>
-        public static readonly Color MushroomRed = Hex("D6453D");
+        /// <summary>Mushroom caps (platform plant and its seed-source toadstools): blue with white spots, white stalks, glowing gills.
+        /// Was red (D6453D) until 2026-11-25: the art bible keeps saturated red out of the palette.</summary>
+        public static readonly Color MushroomCap = Color.Lerp(SkyBlue, DeepBlue, 0.35f);   // 578EC1: deep enough that the white spots read and the cap does not glow
+        /// <summary>The Water Collector's rosette and basin: the dew seed's teal, deepened toward moss so the plant does not read as glow.</summary>
+        public static readonly Color CollectorTeal = Color.Lerp(SeedSucculent, Moss, 0.35f);
         /// <summary>Yellow flowers on the bridge (white ones use cloud white).</summary>
         public static readonly Color FlowerYellow = Hex("F2C84B");
         /// <summary>The parachute leaf (pickup and the open glide canopy).</summary>
