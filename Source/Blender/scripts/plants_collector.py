@@ -12,7 +12,9 @@ bottom, like an agave): a short heart, a low double-walled basin, four tiers of 
 (outer tiers long and arching out, inner tiers upright round the rim) and cyan dew dots on the rim. The basin sits at 0.4-1.4 m, so
 the water shows at the player's eye height.
 growth_t (point colour): R = z / height (base -> leaf tips), G = part id for the shader palette (.67 heart and the two outer leaf tiers,
-.92 basin and the two inner tiers (collector teal), .8 dew dots), B = sway weight (the outer leaves' tips move a little), A = 1 (no flowers). Reservoir is a separate mesh (a cone frustum from WaterMin up to WaterMax, pivot at its base: 0.45 R
+.92 basin and the two inner tiers (collector teal), .8 dew dots), B = sway weight (the outer leaves' tips move a little), A = 1 (no flowers).
+Each leaf carries its root in two UV maps (`UVMap` = Blender x, z; `UVPivotY` = Blender y, 1 + the growth_t at which it unrolls: outer
+tiers first, the teal inner tiers last), so the shader unrolls the rosette from a closed bud (both 0 on the heart, basin and dew dots). Reservoir is a separate mesh (a cone frustum from WaterMin up to WaterMax, pivot at its base: 0.45 R
 wide at the bottom, 0.9 R at the top) that Unity scales with the fill level: taller, and wider as well (`WaterCollector.ApplyFill`), because the
 basin is narrow at the bottom. At every fill the water stays inside the basin's outer wall and its edge is hidden in the wall. INTERACT_NN is a trigger box around the bowl. Pivot at Anchor (the soil).
 """
@@ -39,6 +41,7 @@ VARIANTS = [
     (2.3, 0.78, 7, 0.45, 6, 0.13),
 ]
 SEG = 24
+UNROLL_AT = (0.03, 0.10, 0.18, 0.26)   # growth_t at which each leaf tier (outer to inner) starts to unroll (M_CollectorGrow: _UnfurlWindow 0.4)
 RES_BOTTOM, RES_TOP = 0.45, 0.9     # Reservoir radius at WaterMin / WaterMax, as a fraction of the bowl radius (inside the outer wall: 0.63 R / 0.97 R)
 
 
@@ -50,10 +53,11 @@ def variant_params(n):
 class _Mesh:
     def __init__(self):
         self.v, self.f, self.part, self.sw = [], [], [], []
+        self.piv, self.lroot = [], []   # per vertex: the leaf's root and 1 + the growth_t at which it unrolls (0, 0 off the leaves)
         self.leaf_faces = []   # faces of the closed agave leaves: bake_variant winds them outward and smooths them
 
-    def add(self, co, part, sw=0.0):
-        self.v.append(tuple(co)); self.part.append(part); self.sw.append(sw)
+    def add(self, co, part, sw=0.0, piv=(0.0, 0.0, 0.0), lroot=0.0):
+        self.v.append(tuple(co)); self.part.append(part); self.sw.append(sw); self.piv.append(tuple(piv)); self.lroot.append(lroot)
         return len(self.v) - 1
 
     def ring(self, centre, r, z, part, seg=SEG, ox=0.0, oy=0.0, rib=0.0):
@@ -104,9 +108,10 @@ def _build(p):
     # Each leaf is a closed lens (channelled top, keeled underside) wound outward, smooth-shaded.
     leaf_faces = m.leaf_faces
 
-    def agave_leaf(ang, r0, z0, length, width, tilt0, tilt1, thick, part, sway):
+    def agave_leaf(ang, r0, z0, length, width, tilt0, tilt1, thick, part, sway, unroll):
         rows = 10
         c, sn = math.cos(ang), math.sin(ang)
+        piv, lr = (cx + c * r0, cy + sn * r0, z0), 1.0 + unroll
         side_v = (-sn, c)
         rad, z = r0, z0
         rows_v = []
@@ -122,8 +127,8 @@ def _build(p):
                 return (cx + c * (rad + o_r) + side_v[0] * off, cy + sn * (rad + o_r) + side_v[1] * off, z + o_z)
             sw = sway * t
             # cross-section: the two margins, the channelled top a little below them, the keel well below (a V-shaped succulent leaf)
-            ring = [m.add(at(0, 0, w), part, sw), m.add(at(-nr * chan * 0.4, -nz * chan * 0.4, 0), part, sw),
-                    m.add(at(0, 0, -w), part, sw), m.add(at(-nr * keel, -nz * keel, 0), part, sw)]
+            ring = [m.add(at(0, 0, w), part, sw, piv, lr), m.add(at(-nr * chan * 0.4, -nz * chan * 0.4, 0), part, sw, piv, lr),
+                    m.add(at(0, 0, -w), part, sw, piv, lr), m.add(at(-nr * keel, -nz * keel, 0), part, sw, piv, lr)]
             rows_v.append((ring, mathutils.Vector(at(-nr * keel * 0.5, -nz * keel * 0.5, 0))))   # with the cross-section's middle
         V = lambda i: mathutils.Vector(m.v[i])
         for i in range(rows):
@@ -142,10 +147,12 @@ def _build(p):
         (PC + 2, 0.75 * R, zb + 0.15 * bowl_h, 0.5 * H + 0.15, 0.36 * H / 2.2, 26.0, 50.0, 0.92, 0.12),   # these two tiers overlap round the basin and hide its wall,
         (PC, 0.95 * R, zb + 0.45 * bowl_h, 0.42 * H, 0.30 * H / 2.2, 18.0, 38.0, 0.92, 0.0),              # like the tank of a bromeliad, and open like a vase so the water shows from above
     )   # every leaf starts outside the water volume (Reservoir: 0.45 R at WaterMin, 0.9 R at WaterMax) and leans outward from there
+    unroll_rnd = random.Random(p['Seed'] + 101)   # its own stream, so the leaf shapes stay as they were
     for ti, (n_, r0, z0, L, W_, a0, a1, part, sway) in enumerate(tiers):
         for k in range(n_):
             ang = (k + 0.5 * (ti % 2)) / n_ * math.tau + rnd.uniform(-0.1, 0.1)
-            agave_leaf(ang, r0, z0, L * rnd.uniform(0.9, 1.08), W_ * rnd.uniform(0.9, 1.1), a0 + rnd.uniform(-5, 5), a1 + rnd.uniform(-5, 6), 0.42, part, sway)
+            unroll = UNROLL_AT[ti] + unroll_rnd.uniform(0.0, 0.05)   # outer tiers unroll first, the teal heart last
+            agave_leaf(ang, r0, z0, L * rnd.uniform(0.9, 1.08), W_ * rnd.uniform(0.9, 1.1), a0 + rnd.uniform(-5, 5), a1 + rnd.uniform(-5, 6), 0.42, part, sway, unroll)
     top = max(v[2] for v in m.v)
     # ---- dew dots on the rim: little octahedra, cyan accent
     for k in range(8):
@@ -197,6 +204,12 @@ def bake_variant(n, offset_x=0.0):
     ca = me.color_attributes.new('growth_t', 'FLOAT_COLOR', 'POINT')
     for i, (co, part, sw) in enumerate(zip(m.v, m.part, m.sw)):
         ca.data[i].color = (max(0.0, min(1.0, co[2] / top)), part, sw, 1.0)
+    # leaf roots as two UV maps (FBX carries UVs, not custom attributes): Unity object space = Blender (x, z, y), UVPivotY.y = 1 + unroll growth_t
+    uv_a, uv_b = me.uv_layers.new(name='UVMap'), me.uv_layers.new(name='UVPivotY')
+    for li, loop in enumerate(me.loops):
+        piv = m.piv[loop.vertex_index]
+        uv_a.data[li].uv = (piv[0], piv[2])
+        uv_b.data[li].uv = (piv[1], m.lroot[loop.vertex_index])
     me.materials.append(make_material())
     nstem = 13 * SEG
     leafset = set(m.leaf_faces)

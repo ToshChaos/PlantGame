@@ -10,6 +10,8 @@ growth_t (vertex colour attribute): R = growth 0..1 (= y / Length, monotonic), G
 .34 vines, .67 leaves, 1 blossoms), B = sway weight (0 at a leaf's or flower's root -> 1 at its tip; 0 on everything that must not move),
 A = flower opening (the growth_t of the flower's centre, < 1; 1 = not a flower). Flowers also carry their centre in two UV maps
 (`UVMap` = Blender x, z; `UVPivotY` = Blender y, 0), so the shader can open each one round its own centre (Unity object space x, y, z).
+The handrail leaves carry their root the same way, with 1 + the root's growth_t in `UVPivotY`.y, so the shader unrolls each one from its
+root once the growth front has reached it (0 on everything else; the sprout's leaves are already out at planting).
 Palette lookup by G happens in the shader (M_PlantGrow); the Blender preview material M_Bridge_Preview mirrors it.
 Each variant has its own leaf and flower shape (`STYLES`), so the six bridges differ in silhouette, not only in size.
 """
@@ -387,6 +389,9 @@ def build_group(style=None):
             if pid is not None:
                 tree.links.new(sel, ip.inputs['Selection'])
                 ip = store_part(ip, pid, 'INSTANCE')
+                ip = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': ip, 'Name': 'lf', 'Value': 1.0}, data_type='FLOAT', domain='INSTANCE')   # unrolls from its root
+                ip = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': ip, 'Name': 'fpiv', 'Value': b.make('GeometryNodeInputPosition').outputs[0]},
+                            data_type='FLOAT_VECTOR', domain='INSTANCE')
             else:   # flowers: remember the centre, so the shader opens each one round it once the growth front has passed (A, UV maps)
                 ip = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': ip, 'Name': 'fl', 'Value': 1.0}, data_type='FLOAT', domain='INSTANCE')
                 ip = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': ip, 'Name': 'fpiv', 'Value': b.make('GeometryNodeInputPosition').outputs[0]},
@@ -430,13 +435,16 @@ def build_group(style=None):
     fsep = b.make('ShaderNodeSeparateXYZ', {'Vector': fpiv})
     fopen = b.m('MINIMUM', b.m('ADD', 0.085, b.m('MULTIPLY', b.m('DIVIDE', fsep.outputs['Y'], length, clamp=True), 0.915)), FLOWER_OPEN_MAX)
     alpha = b.m('ADD', b.m('MULTIPLY', fopen, fl), b.m('SUBTRACT', 1.0, fl))
+    lf = b.make('GeometryNodeInputNamedAttribute', data_type='FLOAT', inputs={'Name': 'lf'}).outputs['Attribute']
+    lroot = b.m('ADD', 0.085, b.m('MULTIPLY', b.m('DIVIDE', fsep.outputs['Y'], length, clamp=True), 0.915))
+    lflag = b.m('MULTIPLY', lf, b.m('ADD', 1.0, lroot))   # leaves: 1 + the growth_t of the root, else 0
     col = b.make('FunctionNodeCombineColor', {'Red': tt, 'Green': part, 'Blue': swayw, 'Alpha': alpha}, mode='RGB')
     st = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': real, 'Name': 'growth_t', 'Value': col},
                 data_type='FLOAT_COLOR', domain='POINT')
-    # flower centres as two UV maps (FBX carries UVs, not custom attributes): Unity object space = Blender (x, z, y)
+    # flower centres and leaf roots as two UV maps (FBX carries UVs, not custom attributes): Unity object space = Blender (x, z, y)
     st = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': st, 'Name': 'UVMap', 'Value': b.xyz(fsep.outputs['X'], fsep.outputs['Z'], 0)},
                 data_type='FLOAT2', domain='CORNER')
-    st = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': st, 'Name': 'UVPivotY', 'Value': b.xyz(fsep.outputs['Y'], 0, 0)},
+    st = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': st, 'Name': 'UVPivotY', 'Value': b.xyz(fsep.outputs['Y'], lflag, 0)},
                 data_type='FLOAT2', domain='CORNER')
     mat = b.make('GeometryNodeSetMaterial', {'Geometry': st, 'Material': make_material()})
     tree.links.new(mat.outputs[0], go.inputs[0])

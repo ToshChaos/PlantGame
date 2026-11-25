@@ -9,6 +9,8 @@ The ladder grows along Blender +Z (= Unity +Y). The player climbs on the Blender
 so the steps are there; leaves, pods and tendrils grow out to the two flanks and keep that column clear. Blender +Y faces the target island. T51: no top platform; the stalk ends at z = Height right beside the target island's rim and `Land` is 1.9 m in front of the stalk top.
 growth_t: R = z / (Height + VINE_EXT) (0..1; the stalk tapers into a thin vine above Height), G = part id (0 stalk, .34 vines + bean pods, .67 rungs/leaves, ~.8 beans (yellow in the shader)),
 B = sway weight (leaves bend from the stalk, pods swing from their stem; stalk, steps and tendrils stay still), A = 1 (no flowers).
+Leaves carry the point of the stalk they grow from in two UV maps (`UVMap` = Blender x, z; `UVPivotY` = Blender y, 1 + its growth_t),
+so the shader unrolls each leaf from there once the growth front has reached it (both 0 on everything else; contract 5.3).
 Reuses the node helpers and preview material of plants_bridge.py.
 """
 import math
@@ -162,7 +164,11 @@ def build_group():
         sc = b.m('MULTIPLY', b.en(rs), leafs)
         ip = b.make('GeometryNodeInstanceOnPoints', {'Points': pts.outputs['Points'], 'Instance': geo,
                                                      'Rotation': flank_rot(-0.4, 0.4, 1.1, 2.0, sd), 'Scale': b.xyz(sc, sc, sc)})   # 2.0 rad at most: a long leaf near the top stays short of the target island's rim
-        parts.append(store_part(ip, pid, 'INSTANCE').outputs[0])
+        ip = store_part(ip, pid, 'INSTANCE')
+        ip = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': ip, 'Name': 'lf', 'Value': 1.0}, data_type='FLOAT', domain='INSTANCE')   # unrolls from the stalk
+        ip = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': ip, 'Name': 'lpiv', 'Value': b.make('GeometryNodeInputPosition').outputs[0]},
+                    data_type='FLOAT_VECTOR', domain='INSTANCE')
+        parts.append(ip.outputs[0])
 
     # ---- curling tendrils (T67)
     sp = b.make('GeometryNodeCurveSpiral', {'Resolution': 6, 'Rotations': 2.2, 'Start Radius': 0.12, 'End Radius': 0.01, 'Height': 0.1})
@@ -225,6 +231,14 @@ def build_group():
     col = b.make('FunctionNodeCombineColor', {'Red': tt, 'Green': part, 'Blue': swayw, 'Alpha': 1.0}, mode='RGB')
     st = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': real, 'Name': 'growth_t', 'Value': col},
                 data_type='FLOAT_COLOR', domain='POINT')
+    # leaf roots as two UV maps (FBX carries UVs, not custom attributes): Unity object space = Blender (x, z, y); UVPivotY.y = 1 + root growth_t
+    lf = b.make('GeometryNodeInputNamedAttribute', data_type='FLOAT', inputs={'Name': 'lf'}).outputs['Attribute']
+    lsep = b.make('ShaderNodeSeparateXYZ', {'Vector': b.make('GeometryNodeInputNamedAttribute', data_type='FLOAT_VECTOR', inputs={'Name': 'lpiv'}).outputs['Attribute']})
+    lroot = b.m('DIVIDE', lsep.outputs['Z'], b.m('ADD', height, VINE_EXT), clamp=True)
+    st = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': st, 'Name': 'UVMap', 'Value': b.xyz(lsep.outputs['X'], lsep.outputs['Z'], 0)},
+                data_type='FLOAT2', domain='CORNER')
+    st = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': st, 'Name': 'UVPivotY', 'Value': b.xyz(lsep.outputs['Y'], b.m('MULTIPLY', lf, b.m('ADD', 1.0, lroot)), 0)},
+                data_type='FLOAT2', domain='CORNER')
     mat = b.make('GeometryNodeSetMaterial', {'Geometry': st, 'Material': make_material()})
     tree.links.new(mat.outputs[0], go.inputs[0])
     return tree

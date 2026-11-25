@@ -57,6 +57,8 @@ Material:
     - _TaperLength: 0.08
     - _TexScale: 1.4
     - _TexStrength: 0.85
+    - _UnfurlCurl: 2.5
+    - _UnfurlWindow: 0.18
     m_Colors:
     - _BaseColor: {r: 0.3647059, g: 0.7058824, b: 0.41960785, a: 1}
     - _Bend: {r: 0, g: 0, b: 0, a: 0}

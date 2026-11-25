@@ -2,7 +2,8 @@
 //
 // Contract (AGENTS.md 5.3): vertex colour R = growth_t (0 at the base -> 1 at the tip), G = part id, B = sway weight (0 at a leaf's or
 // petal's root -> 1 at its tip, 0 on everything that must stay on its colliders), A = flower opening (1 = not a flower; below 1 = the
-// growth_t of the flower's centre, which UV0.xy + UV1.x hold in object space: bridges only).
+// growth_t of the flower's centre, which UV0.xy + UV1.x hold in object space: bridges only). A leaf that unfurls keeps its root in the
+// same UVs and 1 + the root's growth_t in UV1.y (0 on everything else).
 //   * Geometry with growth_t >  _Growth is clipped away (hidden).
 //   * Within _TaperLength of the growth front the surface is pulled inward along its normals,
 //     so the growing tip scales in as a tapered point instead of a hard cut.
@@ -11,6 +12,7 @@
 //   * With part ids on (_PartColors): leaves and petals sway a few centimetres at the tip, scaled by the sway weight (_Sway; decks, vines,
 //     steps, caps and bowls have weight 0, so the look stays on its colliders), and the glowing flower centres pulse (_GlowPulse).
 //   * Flowers appear whole as a closed bud when the growth front reaches their centre and spring open over _BloomWindow of growth.
+//   * Leaves appear whole, rolled up small against their root, when the growth front reaches the root and unroll over _UnfurlWindow.
 // Hand-written HLSL instead of Shader Graph so it is reviewable as text and diffs cleanly.
 // Per-instance growth: set _Growth with a MaterialPropertyBlock (see GrowSweep.cs) or on a material instance.
 Shader "PlantGame/PlantGrow"
@@ -44,6 +46,8 @@ Shader "PlantGame/PlantGrow"
         _Sway ("Leaf / flower sway (m, needs part ids)", Range(0, 0.1)) = 0.022
         _GlowPulse ("Flower-centre glow pulse (needs part ids)", Range(0, 2)) = 0.7
         _BloomWindow ("Flower opening (growth after the front reaches a flower)", Range(0.01, 0.3)) = 0.15
+        _UnfurlWindow ("Leaf unfurling (growth after the front reaches a leaf's root)", Range(0.01, 0.5)) = 0.18
+        _UnfurlCurl ("Leaf roll while unfurling (radians per metre from the root)", Range(0, 6)) = 2.5
         _GillGlow ("Glow under mushroom caps (rim colour, part ids .88-.97)", Range(0, 2)) = 0
         [HideInInspector] _Bend ("Stalk bend: tip offset x, z (object space, m), stalk height (z); set per plant by PlantInstance", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Squash ("Cap squash: object-space point (xyz), depth in m (w); set per plant by PlantInstance", Vector) = (0, 0, 0, 0)
@@ -81,6 +85,8 @@ Shader "PlantGame/PlantGrow"
             float _Sway;
             float _GlowPulse;
             float _BloomWindow;
+            float _UnfurlWindow;
+            float _UnfurlCurl;
             float _GillGlow;
             float4 _Squash;
             float4 _Bend;
@@ -186,19 +192,49 @@ Shader "PlantGame/PlantGrow"
             return c + float3(xz.x, y, xz.y) * lerp(0.5, 1.0, e);
         }
 
+        // How far a leaf has unrolled (0 rolled up, 1 open): it starts when the growth front reaches the leaf's root (a = its growth_t).
+        float LeafOpen(float a)
+        {
+            float w = max(min(_UnfurlWindow, 1.0 - a), 0.004);
+            return saturate((_Growth - a) / w);
+        }
+
+        // A leaf unrolling from its root c (object space, Y up). Rolled up, each point is turned about the root toward the sky, the more
+        // the further out it is (a fiddlehead: the blade folds up against the stalk and its tip curls over), and the leaf is drawn in to a
+        // small bud. It springs a little past open and settles. Open (o = 1) leaves the vertex where it is.
+        float3 UnfurlOS(float3 p, float3 c, float o)
+        {
+            const float k = 0.9;                                  // overshoot
+            float u = o - 1.0;
+            float e = 1.0 + (k + 1.0) * u * u * u + k * u * u;    // ease out back: 0 -> 1
+            float3 d = p - c;
+            float3 ax = cross(d, float3(0.0, 1.0, 0.0));
+            float al = length(ax);
+            if (al > 1e-5)
+            {
+                ax /= al;                                         // turning about it moves d toward +Y
+                float th = (1.0 - e) * min(0.5 + _UnfurlCurl * length(d), 2.6);
+                float sn = sin(th), cs = cos(th);
+                d = d * cs + cross(ax, d) * sn + ax * dot(ax, d) * (1.0 - cs);
+            }
+            return c + d * lerp(0.3, 1.0, e);
+        }
+
         // Everything the vertex stage does to a plant vertex, shared by the three passes. A flower (A < 1) is revealed by its centre's
-        // growth_t, so it appears whole as a bud, and skips the taper.
+        // growth_t and a leaf (UV1.y > 0.5) by its root's, so each appears whole (a bud), and both skip the taper.
         void PlantVertex(float3 positionOS, float3 normalOS, float4 col, float2 uv0, float2 uv1, out float3 posOS, out float growthT)
         {
             float flower = col.a < 0.995 ? 1.0 : 0.0;
-            growthT = flower > 0.5 ? col.a : col.r;
+            float leaf = (uv1.y > 0.5 && flower < 0.5) ? 1.0 : 0.0;
+            growthT = flower > 0.5 ? col.a : leaf > 0.5 ? uv1.y - 1.0 : col.r;
             float3 p = positionOS;
             if (flower > 0.5) p = BloomOS(p, float3(uv0.x, uv0.y, uv1.x), FlowerOpen(col.a));
+            else if (leaf > 0.5) p = UnfurlOS(p, float3(uv0.x, uv0.y, uv1.x), LeafOpen(growthT));
             // Tapered tip: inset along the normal near the growth front (t = 1 well behind the front, 0 at the front). The taper fades
             // out over the last 8% of growth so a finished plant keeps its full-width tip.
             float t = saturate((_Growth - growthT) / _TaperLength);
             float fade = 1.0 - smoothstep(0.92, 1.0, _Growth);
-            p -= normalOS * (_TaperAmount * (1.0 - t) * fade * (1.0 - flower));
+            p -= normalOS * (_TaperAmount * (1.0 - t) * fade * (1.0 - max(flower, leaf)));
             posOS = p + SwayOS(positionOS, col.b) + SquashOS(positionOS, col.g) + BendOS(positionOS);
         }
 
@@ -232,8 +268,8 @@ Shader "PlantGame/PlantGrow"
                 float4 positionOS : POSITION;
                 float3 normalOS   : NORMAL;
                 float4 color      : COLOR;
-                float2 uv0        : TEXCOORD0;   // flower centre x, y (object space)
-                float2 uv1        : TEXCOORD1;   // flower centre z
+                float2 uv0        : TEXCOORD0;   // flower centre / leaf root x, y (object space)
+                float2 uv1        : TEXCOORD1;   // flower / leaf root z, leaf flag + root growth_t
             };
 
             struct Varyings
