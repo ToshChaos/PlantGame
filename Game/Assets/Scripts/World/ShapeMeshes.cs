@@ -127,15 +127,26 @@ namespace PlantGame.World
             return m;
         }
 
-        /// <summary>A tube along a polyline (vines, tendrils, handles); radius(0..1 along the line).</summary>
-        public static Mesh Tube(IList<Vector3> pts, System.Func<float, float> radius, int sides = 6)
+        /// <summary>A tube along a polyline (vines, tendrils, handles); radius(0..1 along the line). `transport`: carry each ring's frame
+        /// on from the last one (parallel transport) instead of building it from world up; use it for lines that run near vertical and turn,
+        /// where the world-up frame flips (it switches axis past 0.95 of vertical) and pinches the tube into seams (the Heart Tree's strands).
+        /// Off by default, so the tubes builders bake into scenes keep their vertices.</summary>
+        public static Mesh Tube(IList<Vector3> pts, System.Func<float, float> radius, int sides = 6, bool transport = false)
         {
             var v = new List<Vector3>(); var t = new List<int>();
             int n = pts.Count;
+            Vector3 prevTan = Vector3.zero, prevSide = Vector3.zero;
             for (int i = 0; i < n; i++)
             {
                 var tan = (pts[Mathf.Min(n - 1, i + 1)] - pts[Mathf.Max(0, i - 1)]).normalized;
-                var side = Vector3.Cross(tan, Mathf.Abs(tan.y) > 0.95f ? Vector3.right : Vector3.up).normalized; var up = Vector3.Cross(side, tan);
+                var side = Vector3.Cross(tan, Mathf.Abs(tan.y) > 0.95f ? Vector3.right : Vector3.up).normalized;
+                if (transport && i > 0)
+                {
+                    side = Quaternion.FromToRotation(prevTan, tan) * prevSide;
+                    side = (side - tan * Vector3.Dot(side, tan)).normalized;
+                }
+                prevTan = tan; prevSide = side;
+                var up = Vector3.Cross(side, tan);
                 float r = radius(i / (float)(n - 1));
                 for (int k = 0; k < sides; k++) { float a = k * Mathf.PI * 2f / sides; v.Add(pts[i] + (side * Mathf.Cos(a) + up * Mathf.Sin(a)) * r); }
             }

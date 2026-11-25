@@ -309,6 +309,7 @@ namespace PlantGame.World
                                    Material marble, Material gold, Material crystal, Material leaf, Material leaf2, Material white)
         {
             var bark = HeartBarkMat();
+            var bud = HeartBudMat(leaf);
             // the bark uses the plants' own shader: vertex colour R = height / 7 m (the glyph pulse runs root to crown), G = .34 (vine:
             // _BaseColor, glyph veins), B = 0 (no sway), A = 1 (not a flower)
             Mesh Tint(Mesh m)
@@ -355,16 +356,17 @@ namespace PlantGame.World
                 }
                 pts.AddRange(branch);
                 int nTrunk = 7 + 22;
-                Obj("Strand" + j, Tint(ShapeMeshes.Tube(Smooth(pts), q => { float d = q * (pts.Count - 1); return d < 7 ? Mathf.Lerp(0.1f, 0.24f, Mathf.SmoothStep(0f, 1f, d / 7f)) : d < nTrunk ? 0.24f - 0.06f * (d - 7) / 22f : Mathf.Lerp(0.18f, 0.035f, (d - nTrunk) / 8f); }, 9)), bark, Vector3.zero, Vector3.zero, Vector3.one);
-                // a fork half-way along the branch
+                // parallel-transported rings (Tube transport): the world-up frame flipped where the strands turn near vertical and drew seams
+                Obj("Strand" + j, Tint(ShapeMeshes.Tube(Smooth(pts), q => { float d = q * (pts.Count - 1); return d < 7 ? Mathf.Lerp(0.1f, 0.24f, Mathf.SmoothStep(0f, 1f, d / 7f)) : d < nTrunk ? 0.24f - 0.06f * (d - 7) / 22f : Mathf.Lerp(0.18f, 0.035f, (d - nTrunk) / 8f); }, 9, true)), bark, Vector3.zero, Vector3.zero, Vector3.one);
+                // a fork half-way along the branch (it starts thinner than the branch there, so its open first ring stays inside it)
                 var f0 = branch[3]; var fDir = (outDir + new Vector3(-outDir.z, 0, outDir.x) * (j % 2 == 0 ? 1.1f : -1.1f)).normalized;
                 var fork = new List<Vector3> { f0 };
                 for (int i = 1; i <= 5; i++) { float s = i / 5f; fork.Add(f0 + fDir * (1.1f * s) + Vector3.up * (0.75f * Mathf.Sin(s * 1.7f))); }
-                Obj("Fork" + j, Tint(ShapeMeshes.Tube(fork, q => Mathf.Lerp(0.1f, 0.03f, q), 6)), bark, Vector3.zero, Vector3.zero, Vector3.one);
+                Obj("Fork" + j, Tint(ShapeMeshes.Tube(fork, q => Mathf.Lerp(0.07f, 0.03f, q), 6, true)), bark, Vector3.zero, Vector3.zero, Vector3.one);
                 tips.Add(branch[branch.Count - 1]); tips.Add(fork[fork.Count - 1]); tips.Add(branch[5]);
-                // dormant: two pale leaves at each branch tip
-                Blade(root, branch[branch.Count - 1], outDir + Vector3.up * 0.6f, 0.4f, leaf);
-                Blade(root, fork[fork.Count - 1], fDir + Vector3.up * 0.4f, 0.32f, leaf);
+                // dormant: two pale leaves at each branch tip (a pale sage copy of the foliage: the shared one read dark green against the bark)
+                Blade(root, branch[branch.Count - 1], outDir + Vector3.up * 0.6f, 0.4f, bud);
+                Blade(root, fork[fork.Count - 1], fDir + Vector3.up * 0.4f, 0.32f, bud);
             }
             // core: fills the gaps between the strands below and above the chamber; its top is the cradle's floor
             Obj("CoreLow", Tint(ShapeMeshes.Lathe(new List<Vector2> { new Vector2(0.001f, plinthH - 0.1f), new Vector2(0.55f, plinthH - 0.1f), new Vector2(0.46f, 1.15f), new Vector2(0.3f, 1.3f), new Vector2(0.001f, 1.32f) }, 20, false, null, "HeartCoreLow")), bark, Vector3.zero, Vector3.zero, Vector3.one);
@@ -448,6 +450,20 @@ namespace PlantGame.World
             m.SetColor("_BaseColor", Palette.Hex("DCE3D6")); m.SetColor("_ShadeColor", Palette.Hex("8FA3B5"));
             m.SetFloat("_RimStrength", 0.45f); m.SetFloat("_GlyphGlow", 0.25f); m.SetFloat("_GlyphScale", 1.6f); m.SetFloat("_Sway", 0f);
             return m;
+        }
+
+        static Material _heartBud;
+        /// <summary>The Heart Tree's dormant tip leaves: a copy of the light foliage (same shader, culling and texture) in pale sage, so the
+        /// sleeping tree reads pale from root to tip. Shared and reset per build.</summary>
+        static Material HeartBudMat(Material leaf)
+        {
+            if (_heartBud == null && leaf != null) _heartBud = new Material(leaf) { name = "M_HeartBud", hideFlags = HideFlags.DontSave };
+            if (_heartBud == null) return leaf;
+            var c = Palette.Hex("CFE5CC");   // the foliage texture multiplies the colour (it kept the leaves dark green): drop it, like the snow foliage
+            if (_heartBud.HasProperty("_BaseMap")) _heartBud.SetTexture("_BaseMap", null);
+            if (_heartBud.HasProperty("_BaseColor")) _heartBud.SetColor("_BaseColor", c);
+            if (_heartBud.HasProperty("_Color")) _heartBud.SetColor("_Color", c);
+            return _heartBud;
         }
 
         static Material _heartCrown;

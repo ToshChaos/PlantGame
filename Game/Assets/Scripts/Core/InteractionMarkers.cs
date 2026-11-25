@@ -128,6 +128,7 @@ namespace PlantGame.Core
                 bool focused = soilRing ? ready : ready && t.component == focus && now >= _blockReadyUntil;
                 // floating: a slow bob (out of step per target) so the markers catch the eye; the sprout ring floats higher: sprouts are tiny
                 Vector3 pos = b.center + Vector3.up * (Mathf.Min(b.extents.y, 0.6f) + 0.75f + Bob(b.center.x * 1.7f + b.center.z * 1.3f) + (waterRing ? 0.9f : 0f) + (pickup ? pickupLift : 0f));
+                if (t.interactable is GoalFlag { kind: GoalKind.HeartTree }) pos += Vector3.down * 0.6f;   // user request: the circle sits on the heart chamber (1.95 m up), not above it
                 float scale = focused ? 1.25f : 1f;
                 bool water = t.interactable is WaterSource || t.interactable is WaterCollector;   // water points are blue
                 var near = water ? WaterNear : nearColor; var rdy = water ? WaterReady : readyColor;
