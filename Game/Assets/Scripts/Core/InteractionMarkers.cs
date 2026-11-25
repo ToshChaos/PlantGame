@@ -18,6 +18,7 @@ namespace PlantGame.Core
         public float size = 0.85f;
         [Tooltip("A pickup this much beyond reach shows its seed colour (thin) when the player faces it.")] public float earlyColourExtra = 2f;
         public float earlyColourAngle = 40f;
+        [Tooltip("A beanstalk / bridge circle in reach turns purple only while the player faces it within this angle.")] public float travelFacingAngle = 30f;
         public Color nearColor = new Color(1f, 0.85f, 0.2f, 0.95f);
         [System.NonSerialized] public Color readyColor = new Color(0.8f, 0.3f, 1f, 1f);   // purple: the focused, actionable pickup / usable
 
@@ -193,7 +194,7 @@ namespace PlantGame.Core
                 float dist = FlatDistance(pos, me);
                 if (dist > showRadius) continue;
                 pos.y += Bob(pos.x * 1.7f);
-                PlaceRing(pos, dist <= _pi.Sensor.range);
+                PlaceRing(pos, dist <= _pi.Sensor.range && Facing(pos, v.Bounds.center - me));
                 Tappables.Add(new Tappable { position = pos, climb = v });
             }
         }
@@ -215,7 +216,7 @@ namespace PlantGame.Core
                     if (dist > showRadius) continue;
                     Vector3 along = to - from; along.y = 0f; along.Normalize();
                     var pos = from + along * 0.8f + Vector3.up * (1.6f + Bob(from.x * 1.7f));
-                    PlaceRing(pos, dist <= _pi.Sensor.range);
+                    PlaceRing(pos, dist <= _pi.Sensor.range && Facing(pos, along));
                     Tappables.Add(new Tappable { position = pos, bridge = true, bridgeFrom = from - along * 0.3f, bridgeTo = to + along * 1.0f });
                 }
             }
@@ -266,6 +267,18 @@ namespace PlantGame.Core
             var f = PlantGame.Player.TouchInput.Active && _pi.Sensor.facing != null ? _pi.Sensor.facing : _cam.transform;
             Vector3 fwd = f.forward; fwd.y = 0f;
             return fwd.sqrMagnitude > 1e-4f && Vector3.Angle(fwd, to) <= earlyColourAngle;
+        }
+
+        /// <summary>True while the player faces the marker at pos within travelFacingAngle (flat). Standing on top of it, the
+        /// direction `near` (towards the object) is used instead.</summary>
+        bool Facing(Vector3 pos, Vector3 near)
+        {
+            Vector3 to = pos - transform.position; to.y = 0f;
+            if (to.sqrMagnitude < 1f) { to = near; to.y = 0f; }
+            if (to.sqrMagnitude < 1e-4f) return true;
+            var f = PlantGame.Player.TouchInput.Active && _pi.Sensor.facing != null ? _pi.Sensor.facing : _cam.transform;
+            Vector3 fwd = f.forward; fwd.y = 0f;
+            return fwd.sqrMagnitude > 1e-4f && Vector3.Angle(fwd, to) <= travelFacingAngle;
         }
 
         /// <summary>True when the point stands on the bridge between its two ends (along it, near its width, near its height).</summary>
