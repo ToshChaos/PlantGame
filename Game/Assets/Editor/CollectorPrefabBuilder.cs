@@ -29,6 +29,7 @@ namespace PlantGame.Editor
             mat.SetColor("_FlowerColor", Palette.GlowCyan);                                       // dew dots
             mat.SetFloat("_PartColors", 1f); mat.EnableKeyword("_PARTCOLORS_ON"); mat.SetFloat("_Growth", 1f);
             mat.SetFloat("_UnfurlWindow", 0.4f);
+            mat.SetFloat("_UnfurlCurl", 1.2f); mat.SetFloat("_UnfurlBud", 0.5f);   // a loose vase of a bud (2.5 rad/m and 0.3 of the size made a tight bundle of spikes at growth 0.1)
             mat.SetFloat("_GlyphLeaves", 0f);   // glyph veins on the rosette read as water ripples and turned it cyan again: the collector has none   // the rosette unrolls from a closed bud over most of its 4 s grow, outer tiers first (plants_collector.UNROLL_AT)
             EditorUtility.SetDirty(mat);
 

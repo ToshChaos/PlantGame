@@ -2,6 +2,11 @@
 
 Long per-task notes live here (keep the boards and task files short). Newest first.
 
+## Unfurl polish (2026-11-25)
+- Follow-ups from "Leaf unfurl": an unrolling leaf's normal now turns with it (the same rotation as its position, in `UnfurlOS`; lit and shadow passes), so the half-rolled blade is lit as it faces instead of as the open leaf. Approximate (the roll is not rigid), and subtle from the play camera; it removed nothing visible that was wrong, so it is checked for artefacts only.
+- The agave bud was a tight bundle of thin spikes at growth 0.1 (2.5 rad/m roll, drawn in to 0.3 of its size). The rolled-up size is a property now (`_UnfurlBud`, 0.3 by default); `M_CollectorGrow` uses curl 1.2 and bud 0.5 (`CollectorPrefabBuilder`), so the rosette starts as a rounded closed bud and opens like a vase. Bridges and beanstalks keep 2.5 / 0.3.
+- Checked in play mode: collectors staged at growth 0.06-1 with the old and new values side by side, then variants 01 / 04 / 06 at 0.1-0.34 from the material (`docs/shots/unfurl_collector_*.png`, local); beanstalks and a bridge at growth 0.35-1 for the normals (`unfurl_normals_*.png`). Console clean. Not checked: a player build, a phone.
+
 ## Bridge sag (2026-11-25)
 - From the plant look review: a vine bridge now gives under the player like a rope bridge. The shader (`SagOS`, all three passes) lowers everything on the bridge by a taut-rope profile: zero at the anchor and the tip, deepest under the feet, smoothstepped so both the dip and the ends are round. `PlantInstance.Sag` springs the depth (0.2 m mid-span, 4s(1-s) of that toward the ends; stiffness 90, damping 9, a 1.4 m/s kick on landing): it reaches the bottom in about 0.3 s, overshoots to 0.235 m, settles, and springs back with a 4 cm rebound when the player steps off. The player's model sinks with the deck (`SinkModel`) and the hanging pods ride it down (`BridgePods.SetSag`); colliders stay put.
 - "On the bridge" is a short downward ray on the walkable layers from the player's feet that hits one of the bridge's `COL_*` boxes, asked only when the player is grounded and within 2 m of the span (the player's own ground probe skips the Plant layer).
@@ -40,7 +45,7 @@ Long per-task notes live here (keep the boards and task files short). Newest fir
 - Leaves now grow like the flowers: each appears whole, rolled up small against its root, when the growth front reaches it, and unrolls with a small overshoot. Every vertex is turned about the root toward the sky by an angle that grows with its distance from the root (capped at 2.6 rad), so the blade folds up against the stalk and the tip curls over like a fiddlehead; the leaf is drawn in to 0.3 of its size.
 - Data: the root sits in `UVMap` / `UVPivotY` (Unity object space, like the flower centres) and `UVPivotY`.y = 1 + the growth_t at which the leaf unrolls (0 = not a leaf; contract 5.3, v4.16). Bridge handrail leaves and beanstalk leaves take the instance position (beanstalk: the stalk point, about 0.2 m inside the leaf root) and its growth_t; the collector's four leaf tiers unroll at 0.03 / 0.10 / 0.18 / 0.26 (+ up to 0.05, from their own random stream so the shapes stay), outer first, over a 0.4 window, so the rosette opens from a closed bud and the teal heart opens last.
 - Rebaked bridges, beanstalks and collectors: tris, dimensions, colliders and markers identical; platforms (no leaves) and the bridge sprout's leaves untouched. Checked in Level 1 play mode with staged copies at several growth values (strips in `docs/shots/unf_strip_*.png`, local); console clean. Not checked: a player build, a phone.
-- Possible follow-ups: rotate the normals with the leaf while it unrolls (lighting uses the open leaf's normals for that second), a per-kind curl (the agave bud is rather tight at growth 0.1).
+- Follow-ups done since (Unfurl polish, above): normals turn with the leaf, a looser agave bud.
 
 ## Plant look pass: bridge deck, mushroom colours, agave collector (2026-11-25)
 - From a review of the plant models against the art bible (walkable surfaces light, no saturated red, cyan for accents only, no thin spikes). Done here: the quick fixes; open ideas below.

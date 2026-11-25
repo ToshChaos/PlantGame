@@ -55,6 +55,7 @@ Shader "PlantGame/PlantGrow"
         _BloomWindow ("Flower opening (growth after the front reaches a flower)", Range(0.01, 0.3)) = 0.15
         _UnfurlWindow ("Leaf unfurling (growth after the front reaches a leaf's root)", Range(0.01, 0.5)) = 0.18
         _UnfurlCurl ("Leaf roll while unfurling (radians per metre from the root)", Range(0, 6)) = 2.5
+        _UnfurlBud ("Leaf size when rolled up (fraction of the open leaf)", Range(0.1, 1)) = 0.3
         _GlyphGlow ("Glyph veins: glow (rim colour, needs part ids)", Range(0, 3)) = 0.8
         _GlyphScale ("Glyph veins: cells per metre", Range(0.5, 6)) = 2.2
         [ToggleUI] _GlyphLeaves ("Glyph veins on leaves, heart and basin too (part ids .5-.72, .88-.97)", Float) = 0
@@ -100,6 +101,7 @@ Shader "PlantGame/PlantGrow"
             float _BloomWindow;
             float _UnfurlWindow;
             float _UnfurlCurl;
+            float _UnfurlBud;
             float _GlyphGlow;
             float _GlyphScale;
             float _GlyphLeaves;
@@ -230,8 +232,9 @@ Shader "PlantGame/PlantGrow"
 
         // A leaf unrolling from its root c (object space, Y up). Rolled up, each point is turned about the root toward the sky, the more
         // the further out it is (a fiddlehead: the blade folds up against the stalk and its tip curls over), and the leaf is drawn in to a
-        // small bud. It springs a little past open and settles. Open (o = 1) leaves the vertex where it is.
-        float3 UnfurlOS(float3 p, float3 c, float o)
+        // small bud (_UnfurlBud of its size). It springs a little past open and settles. Open (o = 1) leaves the vertex where it is. The
+        // normal n turns with the point (the same rotation), so a leaf half unrolled is lit as it faces, not as the open leaf would be.
+        float3 UnfurlOS(float3 p, float3 c, float o, inout float3 n)
         {
             const float k = 0.9;                                  // overshoot
             float u = o - 1.0;
@@ -245,21 +248,23 @@ Shader "PlantGame/PlantGrow"
                 float th = (1.0 - e) * min(0.5 + _UnfurlCurl * length(d), 2.6);
                 float sn = sin(th), cs = cos(th);
                 d = d * cs + cross(ax, d) * sn + ax * dot(ax, d) * (1.0 - cs);
+                n = n * cs + cross(ax, n) * sn + ax * dot(ax, n) * (1.0 - cs);
             }
-            return c + d * lerp(0.3, 1.0, e);
+            return c + d * lerp(_UnfurlBud, 1.0, e);
         }
 
         // Everything the vertex stage does to a plant vertex, shared by the three passes. A flower (A < 1) is revealed by its centre's
         // growth_t and a leaf (UV1.y > 0.5) by its root's, so each appears whole (a bud), and both skip the taper and the ragged front (whole = 1).
-        void PlantVertex(float3 positionOS, float3 normalOS, float4 col, float2 uv0, float2 uv1, out float3 posOS, out float growthT, out float whole)
+        void PlantVertex(float3 positionOS, float3 normalOS, float4 col, float2 uv0, float2 uv1, out float3 posOS, out float3 nOS, out float growthT, out float whole)
         {
+            nOS = normalOS;
             float flower = col.a < 0.995 ? 1.0 : 0.0;
             float leaf = (uv1.y > 0.5 && flower < 0.5) ? 1.0 : 0.0;
             whole = max(flower, leaf);
             growthT = flower > 0.5 ? col.a : leaf > 0.5 ? uv1.y - 1.0 : col.r;
             float3 p = positionOS;
             if (flower > 0.5) p = BloomOS(p, float3(uv0.x, uv0.y, uv1.x), FlowerOpen(col.a));
-            else if (leaf > 0.5) p = UnfurlOS(p, float3(uv0.x, uv0.y, uv1.x), LeafOpen(growthT));
+            else if (leaf > 0.5) p = UnfurlOS(p, float3(uv0.x, uv0.y, uv1.x), LeafOpen(growthT), nOS);
             // Tapered tip: inset along the normal near the growth front (t = 1 well behind the front, 0 at the front). The taper fades
             // out over the last 8% of growth so a finished plant keeps its full-width tip.
             float t = saturate((_Growth - growthT) / _TaperLength);
@@ -359,10 +364,10 @@ Shader "PlantGame/PlantGrow"
             Varyings vert(Attributes IN)
             {
                 Varyings OUT;
-                float growthT, whole; float3 posOS;
-                PlantVertex(IN.positionOS.xyz, IN.normalOS, IN.color, IN.uv0, IN.uv1, posOS, growthT, whole);
+                float growthT, whole; float3 posOS, nOS;
+                PlantVertex(IN.positionOS.xyz, IN.normalOS, IN.color, IN.uv0, IN.uv1, posOS, nOS, growthT, whole);
                 VertexPositionInputs vp = GetVertexPositionInputs(posOS);
-                VertexNormalInputs vn = GetVertexNormalInputs(IN.normalOS);
+                VertexNormalInputs vn = GetVertexNormalInputs(nOS);
                 OUT.positionCS = vp.positionCS;
                 OUT.positionWS = vp.positionWS;
                 OUT.normalWS = vn.normalWS;
@@ -470,10 +475,10 @@ Shader "PlantGame/PlantGrow"
             Varyings vert(Attributes IN)
             {
                 Varyings OUT;
-                float growthT, whole; float3 posOS;
-                PlantVertex(IN.positionOS.xyz, IN.normalOS, IN.color, IN.uv0, IN.uv1, posOS, growthT, whole);
+                float growthT, whole; float3 posOS, nOS;
+                PlantVertex(IN.positionOS.xyz, IN.normalOS, IN.color, IN.uv0, IN.uv1, posOS, nOS, growthT, whole);
                 float3 positionWS = TransformObjectToWorld(posOS);
-                float3 normalWS = TransformObjectToWorldNormal(IN.normalOS);
+                float3 normalWS = TransformObjectToWorldNormal(nOS);
             #if _CASTING_PUNCTUAL_LIGHT_SHADOW
                 float3 lightDirectionWS = normalize(_LightPosition - positionWS);
             #else
@@ -518,8 +523,8 @@ Shader "PlantGame/PlantGrow"
             Varyings vert(Attributes IN)
             {
                 Varyings OUT;
-                float growthT, whole; float3 posOS;
-                PlantVertex(IN.positionOS.xyz, IN.normalOS, IN.color, IN.uv0, IN.uv1, posOS, growthT, whole);
+                float growthT, whole; float3 posOS, nOS;
+                PlantVertex(IN.positionOS.xyz, IN.normalOS, IN.color, IN.uv0, IN.uv1, posOS, nOS, growthT, whole);
                 OUT.positionCS = TransformObjectToHClip(posOS);
                 OUT.growthT = growthT;
                 OUT.rest = float4(IN.positionOS.xyz, whole);
