@@ -93,6 +93,9 @@ namespace PlantGame.World
                     var dir = LevelLayout.Dir(heads[k]); var L = links[k];
                     MakeSoil(I, L, I.centre + dir * lay.soilFwds[k], dir, "Soil_" + L.kind + "_" + k, terrain, lay.reaches[k], lay.rises[k]);
                 }
+                // the Heart Tree goes in after the water and is wide (roots to 2.7 m): ponds and their reeds keep clear of its spot
+                if (!plan.roundTrip && i == goalIsle && WorldTheme.ResolveGoal(config) == GoalKind.HeartTree)
+                    I.goalClear = new Vector3(I.centre.x, I.centre.z, GoalBuilder.Footprint(GoalKind.HeartTree) + 1.5f);
                 // water: only on some islands (the first always has it): a pond or a winding stream, away from the lanes
                 if (!collectorOnly && (plan.waterIslands.Contains(i) || (showcaseWater && i == 1))) WaterFeature(I, rnd, showcaseWater && i == 1, Theme == LevelTheme.Fog);
                 else if (i > 0 && !showcaseWater && Theme != LevelTheme.Snow && Scenery.Hash01(plan.layoutSeed + i, 303) < 0.3) WaterFeature(I, new System.Random(plan.layoutSeed * 31 + i * 7 + 3), false, false, true);   // swamp pond: green, not drinkable (own random)
@@ -149,8 +152,8 @@ namespace PlantGame.World
                 if (i == (plan.roundTrip ? 0 : goalIsle))
                 {
                     // round trip: the goal waits on the start island, away from the spawn and the lanes
-                    var gpos = plan.roundTrip ? Spot(I, rnd, 0.3f, 0.7f, 5f, spawnPos, 9f) : I.centre;
                     var gkind = WorldTheme.ResolveGoal(config);
+                    var gpos = plan.roundTrip ? Spot(I, rnd, 0.3f, 0.7f, gkind == GoalKind.HeartTree ? 6.5f : 5f, spawnPos, 9f) : I.centre;   // the Heart Tree's roots need more room from ponds and soils
                     var gt = I.go.GetComponent<IslandTerrain>();
                     if (gt != null)   // a flat pad at the mean ground height under the goal's base, so it neither floats on a slope nor sinks into a bump
                     {
@@ -169,7 +172,7 @@ namespace PlantGame.World
                         if (toCentre.sqrMagnitude > 0.01f) goal.transform.rotation = Quaternion.LookRotation(toCentre.normalized, Vector3.up);   // the gate (and its steps) face into the island
                     }
                     if (config.levelId == GameBootstrap.Level1Id && gkind == GoalKind.Gate && !plan.roundTrip) goal.transform.rotation *= Quaternion.Euler(0f, 90f, 0f);   // Level 1: the gate stood sideways to the approach
-                    I.keep.Add(new Vector4(gpos.x, gpos.z, 4.5f, 8f));
+                    I.keep.Add(new Vector4(gpos.x, gpos.z, gkind == GoalKind.HeartTree ? 7.5f : 4.5f, 8f));   // the Heart Tree's crown is 3.6 m wide: other trees' canopies must stay out of it
                 }
                 if (plan.roundTrip && i == goalIsle)
                 {
@@ -541,6 +544,7 @@ namespace PlantGame.World
                 }
                 if (rel.magnitude + r * 0.8f > I.shape.Edge(Mathf.Atan2(rel.z, rel.x)) * 0.88f) return false;
                 foreach (var k in I.keep) if (Vector2.Distance(new Vector2(p.x, p.z), new Vector2(k.x, k.y)) < 1.8f + r) return false;
+                if (I.goalClear.z > 0f && Vector2.Distance(new Vector2(p.x, p.z), new Vector2(I.goalClear.x, I.goalClear.y)) < I.goalClear.z + r) return false;
                 foreach (var h in I.outHeadings)
                 {
                     var d = LevelLayout.Dir(h); float along = Vector3.Dot(rel, d); float perp = (rel - d * along).magnitude;
@@ -603,7 +607,9 @@ namespace PlantGame.World
             }
             if (discs.Count == 0)   // nothing fitted: a plain pond at a free spot
             {
-                var f = Spot(I, rnd, 0.3f, 0.6f, 4f);
+                var f = I.goalClear.z > 0f   // the Heart Tree's island: as far out from its spot as the island allows
+                    ? Spot(I, rnd, 0.45f, 0.8f, 4f, new Vector3(I.goalClear.x, I.centre.y, I.goalClear.y), I.goalClear.z + 2.2f)
+                    : Spot(I, rnd, 0.3f, 0.6f, 4f);
                 discs.Add(new Vector4(f.x, 0, f.z, 2.2f));
             }
 

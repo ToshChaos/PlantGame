@@ -9,6 +9,7 @@ namespace PlantGame.World
         public Vector3 centre; public float radius; public IslandShape shape; public GameObject go;
         public float Edge(float degrees) => shape.EdgeDeg(degrees);
         public Material waterMat; public Transform waterRoot;
+        public Vector3 goalClear;   // x, z, radius: ponds stay this far from a wide goal (the Heart Tree) placed after them (radius 0 = none)
         public bool murky; public Material murkyMat; public Transform murkyRoot;                                         // the pond is green swamp water: it carves a hollow and shows a surface but is no WaterSource
         public readonly List<Vector4> pondDiscs = new List<Vector4>();   // x, y(unused), z, radius of the pond lobes (water plants grow on them)
         public bool frozen;                                        // the pond is iced over until a Heat Seed melts it

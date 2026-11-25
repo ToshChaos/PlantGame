@@ -15,7 +15,7 @@ namespace PlantGame.World
         static Material _portalMat, _emberMat;
 
         /// <summary>World radius of a goal's base (pedestal, plinth, arch steps, benches): WorldGenerator flattens the terrain under it.</summary>
-        public static float Footprint(GoalKind kind) => kind == GoalKind.Fruit ? 1.95f : kind == GoalKind.Gate ? 3.2f : kind == GoalKind.Fire ? 3.0f : kind == GoalKind.HeartTree ? 2.9f : 1.45f;
+        public static float Footprint(GoalKind kind) => kind == GoalKind.Fruit ? 1.95f : kind == GoalKind.Gate ? 3.2f : kind == GoalKind.Fire ? 3.0f : kind == GoalKind.HeartTree ? 3.3f : 1.45f;
 
         public static GoalFlag Build(Transform parent, Vector3 pos, GoalKind kind)
         {
@@ -296,7 +296,7 @@ namespace PlantGame.World
         delegate void BlossomFn(Vector3 p, Material petals, Transform under = null);
 
         /// <summary>
-        /// The Heart Tree (about 7 m): a low marble plinth with a gold rim and rune studs, six pale strands that crawl in over it as roots,
+        /// The Heart Tree (about 7 m): six pale strands that spread over the ground as roots (no base: user request),
         /// twist up and bulge apart into a hollow chamber at chest height (the heart floats in a gold cradle there, seen through the gaps),
         /// close again at a waist and fan out into bare branches with a few pale leaves. `Bloom` holds what grows on waking (leaf clusters,
         /// blossoms, glowing hanging pods; GoalFlag scales each child up from nothing), `Awake` what switches on (glowing veins up the
@@ -316,17 +316,10 @@ namespace PlantGame.World
                 m.colors = c; return m;
             }
             var mist = Kit.Mat("M_FlowerPurple") ?? white;
-            const float plinthR = 2.5f, plinthH = 0.3f;
-            // plinth: a low stepped marble disc, gold rim, rune studs
-            var prof = new List<Vector2> { new Vector2(0.001f, -0.1f), new Vector2(plinthR, -0.1f), new Vector2(plinthR, plinthH * 0.55f), new Vector2(plinthR - 0.2f, plinthH * 0.65f), new Vector2(plinthR - 0.2f, plinthH), new Vector2(0.001f, plinthH) };
-            Obj("Plinth", ShapeMeshes.Lathe(prof, 48, true, null, "HeartPlinth"), marble, Vector3.zero, Vector3.zero, Vector3.one);
-            Col(PrimitiveType.Cylinder, "PlinthCol", new Vector3(0, plinthH * 0.5f, 0), new Vector3(plinthR * 2f, plinthH * 0.5f, plinthR * 2f));
-            Obj("PlinthRim", ShapeMeshes.Torus(plinthR - 0.1f, 0.045f, 56, 8), gold, new Vector3(0, plinthH * 0.6f, 0), Vector3.zero, Vector3.one);
-            var stud = ShapeMeshes.Ellipsoid(0.1f, 0.055f, 10, 6);
-            for (int i = 0; i < 16; i++) { float a = (i + 0.5f) * Mathf.PI * 2f / 16f; Obj("RuneStud", stud, gold, new Vector3(Mathf.Cos(a) * (plinthR - 0.45f), plinthH, Mathf.Sin(a) * (plinthR - 0.45f)), Vector3.zero, Vector3.one); }
+            const float rootR = 2.7f, plinthH = 0f;   // user request: no base standing out, the roots spread straight over the ground
 
             const int strands = 6; const float chamberY = 1.95f, top = 4.5f;
-            // trunk radius by height: roots at the plinth, a bulging chamber, a waist, then fanning out into the branches
+            // trunk radius by height: a flare at the roots, a bulging chamber, a waist, then fanning out into the branches
             float Bump(float y, float c, float w) => Mathf.Exp(-(y - c) * (y - c) / (w * w));
             float TrunkR(float y) => 0.5f + 0.47f * Bump(y, chamberY, 0.62f) - 0.12f * Bump(y, 3.35f, 0.45f) + 0.45f * Mathf.Pow(Mathf.Clamp01((y - 3.5f) / (top - 3.5f)), 1.6f) + 0.1f * Bump(y, 0.4f, 0.4f);
             var awake = new GameObject("Awake"); awake.transform.SetParent(root, false);
@@ -336,10 +329,10 @@ namespace PlantGame.World
             {
                 float a0 = j * Mathf.PI * 2f / strands + 0.15f * (float)(rnd.NextDouble() - 0.5);
                 var pts = new List<Vector3>();
-                for (int i = 0; i <= 6; i++)   // root: from the ground beyond the plinth, over its edge, in to the trunk
+                for (int i = 0; i <= 6; i++)   // root: from the ground, hugging it, in to the trunk
                 {
-                    float s = i / 6f, r = Mathf.Lerp(plinthR + 0.45f, 0.66f, s * s * (3f - 2f * s));
-                    float y = r > plinthR ? 0.04f + 0.3f * (plinthR + 0.45f - r) : plinthH + 0.08f + 0.12f * s;
+                    float s = i / 6f, r = Mathf.Lerp(rootR, 0.66f, s * s * (3f - 2f * s));
+                    float y = -0.06f + 0.43f * s * s;   // the tips dip into the flattened pad (Footprint 3.3 m) so none floats
                     float a = a0 - 0.25f * (1f - s);
                     pts.Add(new Vector3(Mathf.Cos(a) * r, y, Mathf.Sin(a) * r));
                 }
@@ -372,7 +365,7 @@ namespace PlantGame.World
                 Blade(root, fork[fork.Count - 1], fDir + Vector3.up * 0.4f, 0.32f, leaf);
             }
             // core: fills the gaps between the strands below and above the chamber; its top is the cradle's floor
-            Obj("CoreLow", Tint(ShapeMeshes.Lathe(new List<Vector2> { new Vector2(0.001f, plinthH), new Vector2(0.5f, plinthH), new Vector2(0.46f, 1.15f), new Vector2(0.3f, 1.3f), new Vector2(0.001f, 1.32f) }, 20, false, null, "HeartCoreLow")), bark, Vector3.zero, Vector3.zero, Vector3.one);
+            Obj("CoreLow", Tint(ShapeMeshes.Lathe(new List<Vector2> { new Vector2(0.001f, plinthH - 0.1f), new Vector2(0.55f, plinthH - 0.1f), new Vector2(0.46f, 1.15f), new Vector2(0.3f, 1.3f), new Vector2(0.001f, 1.32f) }, 20, false, null, "HeartCoreLow")), bark, Vector3.zero, Vector3.zero, Vector3.one);
             Obj("CoreHigh", Tint(ShapeMeshes.Lathe(new List<Vector2> { new Vector2(0.001f, 2.62f), new Vector2(0.3f, 2.64f), new Vector2(0.4f, 2.85f), new Vector2(0.28f, 3.6f), new Vector2(0.4f, 4.3f), new Vector2(0.001f, 4.4f) }, 20, false, null, "HeartCoreHigh")), bark, Vector3.zero, Vector3.zero, Vector3.one);
             Obj("Cradle", ShapeMeshes.Torus(0.26f, 0.04f, 32, 8), gold, new Vector3(0, 1.36f, 0), Vector3.zero, Vector3.one);
             for (int i = 0; i < 3; i++) Obj("CradleArm" + i, ShapeMeshes.Torus(0.3f, 0.022f, 28, 6), gold, new Vector3(0, chamberY, 0), new Vector3(90f, i * 60f, 0f), Vector3.one);
@@ -417,7 +410,7 @@ namespace PlantGame.World
                     Obj("Pod" + i, pod, crystal, hang + Vector3.down * 0.12f, Vector3.zero, Vector3.one, bloom.transform);
                 }
             }
-            Tuft(Vector3.zero, 22, plinthR + 0.55f, 0.5f);
+            Tuft(Vector3.zero, 22, rootR + 0.2f, 0.5f);
             goal.bloom = bloom.transform; goal.heart = heart.transform; goal.heartAwake = HeartMat(true); goal.veins = bark; goal.enableOnUse = awake; goal.raiseSeconds = 3.2f;
         }
 
