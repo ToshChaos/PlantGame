@@ -7,7 +7,7 @@ In Blender (via MCP execute_blender_code):
 
 The ladder grows along Blender +Z (= Unity +Y). The player climbs on the Blender -Y side (Unity -Z: the start-island side, contract v2.6),
 so the steps are there; leaves, pods and tendrils grow out to the two flanks and keep that column clear. Blender +Y faces the target island. T51: no top platform; the stalk ends at z = Height right beside the target island's rim and `Land` is 1.9 m in front of the stalk top.
-growth_t: R = z / (Height + VINE_EXT) (0..1; the stalk tapers into a thin vine above Height), G = part id (0 stalk, .34 vines + bean pods, .67 rungs/leaves, ~.8 beans (yellow in the shader)),
+growth_t: R = z / (Height + VINE_EXT) (0..1; the stalk tapers into a thin vine above Height), G = part id (0 stalk: fluted, RIDGES fibres winding up, .34 vines + bean pods, .67 leaf-pad steps / leaves, ~.8 beans (yellow in the shader)),
 B = sway weight (leaves bend from the stalk, pods swing from their stem; stalk, steps and tendrils stay still), A = 1 (no flowers).
 Leaves carry the point of the stalk they grow from in two UV maps (`UVMap` = Blender x, z; `UVPivotY` = Blender y, 1 + its growth_t),
 so the shader unrolls each leaf from there once the growth front has reached it (both 0 on everything else; contract 5.3).
@@ -32,6 +32,10 @@ MAT = _ns['MAT']
 
 GROUP = 'GN_Plant_Ladder'
 SEGMENTS = 64
+STALK_RINGS = 48       # rings of the stalk mesh over its height (fewer than SEGMENTS: the ridged profile has more sides)
+RIDGES = 7             # vertical fibres round the stalk (the profile alternates in and out, 2 x RIDGES sides)
+FIBRE_TWIST = 0.15     # radians per metre: the fibres wind slowly round the stalk
+FIBRE_SHARP = 30.0     # degrees: stalk edges sharper than this shade hard (the flute grooves)
 VINE_EXT = 0.5         # the stalk keeps going this far above the top as a thin vine
 TAPER_LEN = 5.0        # the trunk starts narrowing this far below the top
 VINE_R = 0.035         # vine radius at the very tip
@@ -103,7 +107,7 @@ def build_group():
     base, _ = sway_curve(height, SEGMENTS)
     # the stalk itself runs VINE_EXT above the top and tapers to a thin vine (climbing, rungs and pods use `base`)
     top2 = b.m('ADD', height, VINE_EXT)
-    stalk_path, zz_ = sway_curve(top2, b.m('ROUND', b.m('MULTIPLY', b.m('DIVIDE', top2, height), SEGMENTS)))
+    stalk_path, zz_ = sway_curve(top2, b.m('ROUND', b.m('MULTIPLY', b.m('DIVIDE', top2, height), STALK_RINGS)))
     knots = b.m('ADD', 1.0, b.m('MULTIPLY', 0.22, b.m('MAXIMUM', b.m('SINE', b.m('ADD', b.m('MULTIPLY', zz_, 4.2), b.m('MULTIPLY', seed, 0.7))), 0.0)))   # T67: knobbly nodes
     zf = b.m('DIVIDE', zz_, height)
     flare = b.m('ADD', 1.0, b.m('MULTIPLY', 0.7, b.m('POWER', b.m('MAXIMUM', b.m('SUBTRACT', 1.0, b.m('MULTIPLY', zf, 9.0)), 0.0), 2.0)))   # swollen root
@@ -114,9 +118,13 @@ def build_group():
     taper = b.m('ADD', b.m('MULTIPLY', body, b.m('SUBTRACT', 1.0, sm)), b.m('MULTIPLY', VINE_R, sm))
 
     parts = []
-    # ---- stalk
-    prof = b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 10, 'Radius': 1.0})
-    stalk = b.make('GeometryNodeCurveToMesh', {'Curve': stalk_path, 'Profile Curve': prof, 'Scale': taper, 'Fill Caps': True})
+    # ---- stalk: a fluted profile (RIDGES vertical fibres, the sides alternate 12 % in and out; bake_variant makes the grooves sharp) that winds slowly up the stalk (curve tilt)
+    prof = b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 2 * RIDGES, 'Radius': 1.0})
+    pidx_ = b.make('GeometryNodeInputIndex').outputs[0]
+    flute = b.m('ADD', 1.0, b.m('MULTIPLY', b.m('COSINE', b.m('MULTIPLY', pidx_, math.pi)), 0.12))
+    prof = b.make('GeometryNodeSetPosition', {'Geometry': prof, 'Position': b.vm('SCALE', b.make('GeometryNodeInputPosition').outputs[0], flute)})
+    fib = b.make('GeometryNodeSetCurveTilt', {'Curve': stalk_path, 'Tilt': b.m('MULTIPLY', zz_, FIBRE_TWIST)})
+    stalk = b.make('GeometryNodeCurveToMesh', {'Curve': fib, 'Profile Curve': prof, 'Scale': taper, 'Fill Caps': True})
     parts.append(store_part(stalk, 0.0).outputs[0])
 
     # ---- two guide vines spiralling round the stalk
@@ -137,15 +145,33 @@ def build_group():
     rpts = b.make('GeometryNodeCurveToPoints', {'Curve': base, 'Count': rcount}, mode='COUNT')
     pz = b.make('ShaderNodeSeparateXYZ', {'Vector': b.make('GeometryNodeInputPosition')}).outputs['Z']
     sel = b.m('MULTIPLY', b.m('GREATER_THAN', pz, 0.3), b.m('LESS_THAN', pz, b.m('SUBTRACT', height, 0.45)))
-    # rounded step: a slab smoothed with one Catmull-Clark level (tri budget), so every corner and edge is soft (the plain box looked artificial)
-    cube = b.make('GeometryNodeMeshCube', {'Size': b.xyz(0.86, 0.32, 0.1)})
-    cube = b.make('GeometryNodeSubdivisionSurface', {'Mesh': cube, 'Level': 1})
-    rung = xform(cube, b.xyz(0, b.m('MULTIPLY', b.m('ADD', rad, 0.05), -1.0), 0))
+    # leafy step: a thick oval leaf pad growing out of the stalk (narrow at the stalk, 0.94 m wide at its outer half, 0.5 m deep), its sides
+    # cupped up and its outer edge dipping a little; 6 cm thick (a pad joined to a flipped copy and extruded), 64 triangles (the rounded slab had 48)
+    pad = b.make('GeometryNodeFillCurve', {'Curve': b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 8, 'Radius': 1.0})}, mode='N-gons')
+    pad = b.make('GeometryNodeSubdivideMesh', {'Mesh': pad, 'Level': 1})
+    pq = b.make('ShaderNodeSeparateXYZ', {'Vector': b.make('GeometryNodeInputPosition')})
+    qx, qy = pq.outputs['X'], pq.outputs['Y']   # unit disc: y = +1 at the stalk, -1 at the outer edge
+    pw = b.m('MULTIPLY', qx, b.m('SUBTRACT', 0.36, b.m('MULTIPLY', qy, 0.12)))
+    pdy = b.m('MULTIPLY', b.m('SUBTRACT', qy, 1.0), 0.25)
+    out_ = b.m('MULTIPLY', b.m('SUBTRACT', 1.0, qy), 0.5)
+    pz_ = b.m('SUBTRACT', b.m('MULTIPLY', b.m('MULTIPLY', qx, qx), 0.07), b.m('MULTIPLY', b.m('MULTIPLY', out_, out_), 0.05))
+    pad = b.make('GeometryNodeSetPosition', {'Geometry': pad, 'Position': b.xyz(pw, pdy, pz_)})
+    padb = b.make('GeometryNodeFlipFaces', {'Mesh': pad})
+    padt = b.make('GeometryNodeExtrudeMesh', {'Mesh': pad, 'Offset': b.xyz(0, 0, 0.06), 'Individual': False}, mode='FACES')   # a linked vector: a constant here is ignored (the socket's implicit field is the normal)
+    pj_ = b.make('GeometryNodeJoinGeometry')
+    tree.links.new(padb.outputs[0], pj_.inputs[0])
+    tree.links.new(padt.outputs['Mesh'], pj_.inputs[0])
+    pad = b.make('GeometryNodeMergeByDistance', {'Geometry': pj_, 'Distance': 0.001})
+    rung = xform(pad, b.xyz(0, b.m('MULTIPLY', b.m('SUBTRACT', rad, 0.06), -1.0), -0.05))
     rrot = b.make('FunctionNodeRandomValue', {'Min': (0, 0, -0.2), 'Max': (0, 0, 0.2), 'Seed': b.m('ADD', seed, 7)},
                   data_type='FLOAT_VECTOR')
     ri = b.make('GeometryNodeInstanceOnPoints', {'Points': rpts.outputs['Points'], 'Selection': sel, 'Instance': rung,
                                                  'Rotation': b.en(rrot)})
-    parts.append(store_part(ri, 0.67, 'INSTANCE').outputs[0])
+    ri = store_part(ri, 0.67, 'INSTANCE')
+    ri = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': ri, 'Name': 'lf', 'Value': 1.0}, data_type='FLOAT', domain='INSTANCE')   # each step unrolls from the stalk like a leaf
+    ri = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': ri, 'Name': 'lpiv', 'Value': b.make('GeometryNodeInputPosition').outputs[0]},
+                data_type='FLOAT_VECTOR', domain='INSTANCE')
+    parts.append(ri.outputs[0])
 
     # ---- leaves on the two flanks (the blade is modelled pointing along -Y, `flank_rot` turns it sideways)
     lcount = b.m('MAXIMUM', b.m('ROUND', b.m('MULTIPLY', height, 1.6)), 1.0)
@@ -316,6 +342,16 @@ def bake_variant(n, offset_x=0.0):
     me.materials.clear()
     me.materials.append(bpy.data.materials[MAT])
     shade_by_angle(me)
+    # vertical-fibre bark: the stalk's flute grooves shade sharp, so the fibres read as crisp strips winding up (smooth, they all but vanished)
+    gcol = me.color_attributes['growth_t']
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    stalk = lambda v: gcol.data[v.index].color[1] < 0.01
+    for e in bm.edges:
+        if len(e.link_faces) == 2 and stalk(e.verts[0]) and stalk(e.verts[1]) and e.calc_face_angle(0.0) > math.radians(FIBRE_SHARP):
+            e.smooth = False
+    bm.to_mesh(me)
+    bm.free()
     H = p['Height']
     mk = lambda nm, loc: _empty(nm, loc, main, coll)
     mk('Anchor_%s@L' % nn, mathutils.Vector((0, 0, 0)))

@@ -158,6 +158,20 @@ def leaf_shape(b, tree, shape):
     return two_sided(b, tree, store_sway(b, geo, reach))
 
 
+def rounded_petal(b, tree, depth, rb):
+    """A rounded petal (was a 3-sided cone, which read as a spike): a hexagon reshaped into an oval with a soft point, base at the origin,
+    `depth` long along +Z, about 0.45 x `depth` wide along Y, widest from a third to four fifths of the way. The sides and the tip turn
+    toward -X, which is the flower's inside once the ring tilts it (each petal is cupped), and it is two-sided: 8 triangles (the cone had 4)."""
+    hexa = b.make('GeometryNodeFillCurve', {'Curve': b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 6, 'Radius': 1.0})}, mode='N-gons')
+    sp = b.make('ShaderNodeSeparateXYZ', {'Vector': b.make('GeometryNodeInputPosition')})
+    c, sv = b.m('MULTIPLY', sp.outputs['X'], -1.0), sp.outputs['Y']     # c = -1 at the base point, -0.5 / 0.5 at the two side pairs, 1 at the tip
+    u = b.m('POWER', b.m('MULTIPLY', b.m('ADD', c, 1.0), 0.5), 0.8)      # 0 base, 0.33 and 0.79 the side pairs, 1 tip
+    hw = 0.22 * depth + 0.3 * rb
+    cup = b.m('ADD', b.m('MULTIPLY', b.m('MULTIPLY', sv, sv), 0.4 * hw), b.m('MULTIPLY', b.m('MULTIPLY', u, u), 0.15 * depth))
+    hexa = b.make('GeometryNodeSetPosition', {'Geometry': hexa, 'Position': b.xyz(b.m('MULTIPLY', cup, -1.0), b.m('MULTIPLY', b.m('MULTIPLY', sv, hw), b.m('ADD', 0.6, b.m('MULTIPLY', u, 0.5))), b.m('MULTIPLY', u, depth))})   # narrower near the base: a teardrop
+    return two_sided(b, tree, hexa)
+
+
 # Flower rings: (count, radius, tilt, depth, base radius, phase) for the outer and the inner petals, and the centre bead (radius, depth).
 FLOWERS = {
     'classic': ((7, 0.045, 0.55, 0.2, 0.05, 0.0), (5, 0.03, 0.95, 0.13, 0.04, math.pi / 5), (0.04, 0.07)),
@@ -349,8 +363,8 @@ def build_group(style=None):
             ang = b.m('ADD', b.m('MULTIPLY', fi, 2 * math.pi / count), phase)
             fpts = b.make('GeometryNodeMeshToPoints', {'Mesh': b.make('GeometryNodeMeshLine', {'Count': count})}, mode='VERTICES')
             fpos = b.make('GeometryNodeSetPosition', {'Geometry': fpts, 'Position': b.xyz(b.m('MULTIPLY', b.m('COSINE', ang), radius), b.m('MULTIPLY', b.m('SINE', ang), radius), 0)})
-            petal = b.make('GeometryNodeMeshCone', {'Vertices': 3, 'Radius Top': 0.0, 'Radius Bottom': rb, 'Depth': depth})
-            pet = b.make('GeometryNodeInstanceOnPoints', {'Points': fpos, 'Instance': petal, 'Rotation': b.xyz(0, math.pi / 2 - tilt, ang), 'Scale': b.xyz(1.0, 0.45, 1.0)})
+            petal = rounded_petal(b, tree, depth, rb)
+            pet = b.make('GeometryNodeInstanceOnPoints', {'Points': fpos, 'Instance': petal, 'Rotation': b.xyz(0, math.pi / 2 - tilt, ang)})
             pet = b.make('GeometryNodeRealizeInstances', {'Geometry': pet})
             return b.make('GeometryNodeStoreNamedAttribute', {'Geometry': pet, 'Name': 'part', 'Value': part}, data_type='FLOAT', domain='POINT')
         outer = ring(*o_spec, outer_part)

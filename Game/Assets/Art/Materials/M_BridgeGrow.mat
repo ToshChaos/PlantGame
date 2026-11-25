@@ -62,6 +62,7 @@ Material:
     - _TaperLength: 0.08
     - _TexScale: 1.4
     - _TexStrength: 0.85
+    - _UnfurlBud: 0.3
     - _UnfurlCurl: 2.5
     - _UnfurlWindow: 0.18
     m_Colors:
@@ -70,6 +71,7 @@ Material:
     - _CapColor: {r: 0.8509804, g: 0.4627451, b: 0.4392157, a: 1}
     - _FlowerColor: {r: 0.9490196, g: 0.78431374, b: 0.29411766, a: 1}
     - _RimColor: {r: 0.4862745, g: 0.9490196, b: 0.9019608, a: 1}
+    - _Sag: {r: 0, g: 0, b: 0, a: 0}
     - _ShadeColor: {r: 0.18431373, g: 0.49019608, b: 0.30980393, a: 1}
     - _Squash: {r: 0, g: 0, b: 0, a: 0}
     - _TipColor: {r: 0.95686275, g: 0.972549, b: 0.9647059, a: 1}
