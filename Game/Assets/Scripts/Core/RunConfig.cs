@@ -34,6 +34,7 @@ namespace PlantGame.Core
 
         public static GoalKind ResolveGoal(RunConfig c)
         {
+            if (c.roundTrip) return GoalKind.HeartTree;   // the Heart the player carries home goes back into the Heart Tree
             if (Resolve(c) == LevelTheme.Snow) return GoalKind.Fire;   // snowy levels always end at the campfire
             if (!string.IsNullOrEmpty(c.levelId)) return c.goal;
             return GoalKind.Gate;   // the default goal: the temple gate to the next level
