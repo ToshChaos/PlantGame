@@ -56,7 +56,7 @@ namespace PlantGame.World
             if (kit == null) { Debug.LogError("[PlantGame] Resources/WorldKit is missing. Run the menu PlantGame > 14 Build World Kit."); return; }
             Seed = config.seed;
             var plan = Plan = MakePlan(config, out var lay, out var rnd);
-            _variantSeed = plan.layoutSeed; _bridgeSoils = 0;
+            _variantSeed = plan.layoutSeed; _bridgeSoils = 0; _collectorSoils = 0;
             Layout = lay;
             bool collectorOnly = plan.collectorOnly;
             var isles = lay.isles; var links = plan.links; var heads = lay.heads.ToArray();
@@ -304,10 +304,12 @@ namespace PlantGame.World
             isles.Add(X);
         }
 
-        static int _variantSeed, _bridgeSoils;
+        static int _variantSeed, _bridgeSoils, _collectorSoils;
         /// <summary>Which baked bridge (Plant_Bridge_01..06) a bridge soil grows: hashed from the seed and the soil's order, so the same code gives the
         /// same vines and the layout's random streams are untouched. Every variant is stretched and tilted to its gap (SoilPatch.Spawn).</summary>
         static int BridgeVariant(int count) => count <= 0 ? -1 : Mathf.Min(count - 1, (int)(Scenery.Hash01(_variantSeed, 4100 + _bridgeSoils++) * count));
+        /// <summary>Which Water Collector (Plant_Collector_01..06) a dew soil grows: hashed like BridgeVariant. Collectors have no reach, so any variant fits any patch.</summary>
+        static int CollectorVariant(int count) => count <= 0 ? 0 : Mathf.Min(count - 1, (int)(Scenery.Hash01(_variantSeed, 4200 + _collectorSoils++) * count));
 
         const float BridgeSoilSink = 0.09f;   // the bridge's squircle bed sinks 6 cm deeper than the other beds so it sticks out less
 
@@ -506,7 +508,7 @@ namespace PlantGame.World
             soil.transform.SetParent(I.go.transform, true);
             var target = soil.AddComponent<SoilPatch>();
             target.kind = PlantKind.Collector; target.acceptedItemId = "dew_seed"; target.growDirection = Vector3.up;
-            target.plantPrefabs = Kit.Plants(PlantKind.Collector); target.variantIndex = 0;
+            target.plantPrefabs = Kit.Plants(PlantKind.Collector); target.variantIndex = CollectorVariant(target.plantPrefabs?.Length ?? 0);
             int interactable = LayerMask.NameToLayer(Layers.InteractableName);
             if (interactable >= 0) soil.layer = interactable;
             var item = Kit.Item("dew_seed");

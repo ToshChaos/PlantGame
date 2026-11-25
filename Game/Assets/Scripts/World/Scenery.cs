@@ -707,15 +707,15 @@ namespace PlantGame.World
         static void Bush(Transform parent, Vector3 pos, float size, System.Random rnd)
         {
             var foliage = Mat("M_Foliage"); var light = Mat("M_FoliageLight"); var stone = Kit.Mat("M_Stone");
-            var go = new GameObject("Bush"); go.transform.SetParent(parent, true); go.transform.position = pos;
             int type = rnd.Next(10);   // 0-5 round, 6-7 berry, 8-9 rock cluster
             {
                 string[] bushes = Theme == LevelTheme.Autumn ? new[] { "plant_bush", "plant_bushLarge", "plant_bushDetailed", "plant_bushSmall" } : new[] { "Bush_Common", "Bush_Common_Flowers", "Fern_1", "plant_bush", "plant_bushLarge" };
                 string[] rocks = { "rock_smallA", "rock_smallB", "stone_smallC", "Rock_Medium_1", "Rock_Medium_2", "Rock_Medium_3", "Mushroom_Common" };
                 string pick = type >= 8 ? FirstAvailable(rnd, rocks) : FirstAvailable(rnd, bushes);
                 var m = Model(parent, pick, pos, (float)rnd.NextDouble() * 360f, size * (type >= 8 ? 0.8f : 1.0f), type >= 8);   // rocks block the player, shrubs do not
-                if (m != null) { Object.Destroy(go); return; }
+                if (m != null) return;   // a kit model stands in: no procedural bush (its object is made only below)
             }
+            var go = new GameObject("Bush"); go.transform.SetParent(parent, true); go.transform.position = pos;
             if (type >= 8)
             {
                 go.name = "Rocks";
@@ -1183,7 +1183,6 @@ namespace PlantGame.World
             Part("PillarL", PrimitiveType.Cube, new Vector3(-2.1f, 2.1f, 0), new Vector3(0.9f, 4.2f, 0.9f), _marble, true);
             Part("PillarR", PrimitiveType.Cube, new Vector3(2.1f, 2.1f, 0), new Vector3(0.9f, 4.2f, 0.9f), _marble, true);
             Part("Lintel", PrimitiveType.Cube, new Vector3(0, 4.45f, 0), new Vector3(5.6f, 0.8f, 1.1f), _marble, true);
-            Part("Crest", PrimitiveType.Cube, new Vector3(0, 5.1f, 0), new Vector3(2.4f, 0.55f, 0.9f), _marble, false);
             if (!gate)   // the glow screen fills the arch's clear opening exactly, so no stone or vine of the model pokes through it
             {
                 var scr = ShapeMeshes.Obj("Disc", ShapeMeshes.OpeningPanel(), PortalDiscMat(), go.transform, Vector3.zero, Vector3.zero, Vector3.one);
@@ -1229,10 +1228,10 @@ namespace PlantGame.World
             if (door != null)   // stone arch model replaces the cube frame; the cubes stay as invisible colliders
             {
                 foreach (var n in new[] { "PillarL", "PillarR", "Lintel" }) { var t = go.transform.Find(n); if (t != null) t.GetComponent<Renderer>().enabled = false; }
-                var crest = go.transform.Find("Crest"); if (crest != null) Object.Destroy(crest.gameObject);
             }
-            if (door == null)
+            if (door == null)   // the cube frame shows: crown it (the stone model brings its own top)
             {
+                Part("Crest", PrimitiveType.Cube, new Vector3(0, 5.1f, 0), new Vector3(2.4f, 0.55f, 0.9f), _marble, false);
                 Part("RuneL", PrimitiveType.Cylinder, new Vector3(-2.1f, 1.5f, 0), new Vector3(0.95f, 0.04f, 0.95f), _gold, false);
                 Part("RuneR", PrimitiveType.Cylinder, new Vector3(2.1f, 1.5f, 0), new Vector3(0.95f, 0.04f, 0.95f), _gold, false);
             }

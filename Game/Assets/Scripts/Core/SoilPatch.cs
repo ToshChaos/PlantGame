@@ -89,7 +89,7 @@ namespace PlantGame.Core
             if (planted || plantPrefabs == null || plantPrefabs.Length == 0) return;
             planted = true; watered = true; useCount++;
             if (hint != null) hint.Stop(true, ParticleSystemStopBehavior.StopEmitting);
-            _plant = Spawn(plantPrefabs[0]);
+            _plant = Spawn(plantPrefabs[Mathf.Max(0, variantIndex) % plantPrefabs.Length]);
             DisableCollider();
             if (_plant == null) return;   // the soil patch stays as the plant's base, like the planter on the next island
             _plant.GrowInstantly();
