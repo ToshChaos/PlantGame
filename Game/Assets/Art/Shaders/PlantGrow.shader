@@ -13,6 +13,9 @@
 //     steps, caps and bowls have weight 0, so the look stays on its colliders), and the glowing flower centres pulse (_GlowPulse).
 //   * Flowers appear whole as a closed bud when the growth front reaches their centre and spring open over _BloomWindow of growth.
 //   * Leaves appear whole, rolled up small against their root, when the growth front reaches the root and unroll over _UnfurlWindow.
+//   * Glyph veins (needs part ids): thin glowing veins and small diamond glyph marks on the stalks and vines (and the leaves with
+//     _GlyphLeaves) carry the old civilisation's magic: faint at rest, a pulse runs from the root to the tip every few seconds, and the
+//     veins flush bright just behind the growth front.
 // Hand-written HLSL instead of Shader Graph so it is reviewable as text and diffs cleanly.
 // Per-instance growth: set _Growth with a MaterialPropertyBlock (see GrowSweep.cs) or on a material instance.
 Shader "PlantGame/PlantGrow"
@@ -48,6 +51,9 @@ Shader "PlantGame/PlantGrow"
         _BloomWindow ("Flower opening (growth after the front reaches a flower)", Range(0.01, 0.3)) = 0.15
         _UnfurlWindow ("Leaf unfurling (growth after the front reaches a leaf's root)", Range(0.01, 0.5)) = 0.18
         _UnfurlCurl ("Leaf roll while unfurling (radians per metre from the root)", Range(0, 6)) = 2.5
+        _GlyphGlow ("Glyph veins: glow (rim colour, needs part ids)", Range(0, 3)) = 0.8
+        _GlyphScale ("Glyph veins: cells per metre", Range(0.5, 6)) = 2.2
+        [ToggleUI] _GlyphLeaves ("Glyph veins on leaves, heart and basin too (part ids .5-.72, .88-.97)", Float) = 0
         _GillGlow ("Glow under mushroom caps (rim colour, part ids .88-.97)", Range(0, 2)) = 0
         [HideInInspector] _Bend ("Stalk bend: tip offset x, z (object space, m), stalk height (z); set per plant by PlantInstance", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Squash ("Cap squash: object-space point (xyz), depth in m (w); set per plant by PlantInstance", Vector) = (0, 0, 0, 0)
@@ -87,6 +93,9 @@ Shader "PlantGame/PlantGrow"
             float _BloomWindow;
             float _UnfurlWindow;
             float _UnfurlCurl;
+            float _GlyphGlow;
+            float _GlyphScale;
+            float _GlyphLeaves;
             float _GillGlow;
             float4 _Squash;
             float4 _Bend;
@@ -238,6 +247,36 @@ Shader "PlantGame/PlantGrow"
             posOS = p + SwayOS(positionOS, col.b) + SquashOS(positionOS, col.g) + BendOS(positionOS);
         }
 
+        // Glyph veins: the plants carry the magic of the ruins' builders (gold runes on the stones, glowing glyphs on the explorer's cloak).
+        // p = object-space position * _GlyphScale. Veins are a thin iso-line of 3D value noise; glyph marks are diamond outlines with a dot
+        // (octahedral distance, like the cloak's gem glyphs), one in roughly every other cell. Returns 0..1.
+        float GlyphMask(float3 p)
+        {
+            float n = VNoise(p * 1.3 + 7.0) - 0.5;
+            float fw = max(fwidth(n), 1e-4);
+            float vein = (1.0 - smoothstep(0.012, 0.012 + 1.5 * fw, abs(n))) * saturate(1.5 - fw * 10.0);   // fades out where it would alias
+            float3 cell = floor(p), f = frac(p) - 0.5;
+            float3 jit = (float3(Hash13(cell + 1.7), Hash13(cell + 2.3), Hash13(cell + 3.1)) - 0.5) * 0.35;
+            float3 d = abs(f - jit);
+            float l1 = d.x + d.y + d.z;
+            float fl = max(fwidth(l1), 1e-4);
+            float mark = (1.0 - smoothstep(0.025, 0.025 + fl, abs(l1 - 0.2))) + (1.0 - smoothstep(0.05, 0.05 + fl, l1));
+            mark *= step(0.5, Hash13(cell + 17.0)) * saturate(2.0 - fl * 12.0);
+            return saturate(vein * 0.8 + mark);
+        }
+
+        // How brightly the glyph veins shine at growth_t g: faint at rest, a pulse runs from the root to the tip every 7 s (each plant on
+        // its own beat, from its world position), and a flush of light trails the growth front while the plant grows.
+        float GlyphLight(float g)
+        {
+            float3 o = float3(UNITY_MATRIX_M._m03, UNITY_MATRIX_M._m13, UNITY_MATRIX_M._m23);
+            float head = frac(_Time.y / 7.0 + dot(o, float3(0.071, 0.13, 0.053))) * 1.6 - 0.2;
+            float pulse = exp(-(g - head) * (g - head) / 0.004);
+            float inProgress = step(0.0001, _Growth) * step(_Growth, 0.9999);
+            float flush = inProgress * (1.0 - smoothstep(0.0, 0.2, _Growth - g));
+            return 0.22 + 1.3 * pulse + 1.6 * flush;
+        }
+
         // Returns > 0 when the fragment must be discarded.
         float GrowClip(float growthT)
         {
@@ -348,6 +387,15 @@ Shader "PlantGame/PlantGrow"
                 // The glowing flower centres (part .99 - .9975) pulse softly, each on its own beat.
                 if (_PartColors > 0.5 && IN.part > 0.99 && IN.part <= 0.9975)
                     color += _RimColor.rgb * (_GlowPulse * (0.5 + 0.5 * sin(_Time.y * 2.1 + dot(IN.positionOS, float3(0.9, 0.7, 1.1)))));
+
+                // Glyph veins on stalks (part 0) and vines (.34), not on the walking surface (.05-.17); leaves, heart and basin with _GlyphLeaves.
+                if (_PartColors > 0.5 && _GlyphGlow > 0.0)
+                {
+                    float onPart = (IN.part < 0.05 || (IN.part > 0.17 && IN.part < 0.5)) ? 1.0
+                                 : ((IN.part > 0.5 && IN.part < 0.72) || (IN.part > 0.88 && IN.part < 0.97)) ? step(0.5, _GlyphLeaves) : 0.0;
+                    float glyph = GlyphMask(IN.positionOS * _GlyphScale);   // outside any per-pixel branch: it takes screen-space derivatives
+                    color += _RimColor.rgb * (glyph * GlyphLight(IN.growthT) * _GlyphGlow * onPart);
+                }
 
                 // Glowing growth front (only while growing).
                 float inProgress = step(0.0001, _Growth) * step(_Growth, 0.9999);

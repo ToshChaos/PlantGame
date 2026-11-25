@@ -45,6 +45,9 @@ Material:
     - _FrontGlowWidth: 0.02
     - _GillGlow: 0
     - _GlowPulse: 0.7
+    - _GlyphGlow: 0.8
+    - _GlyphLeaves: 0
+    - _GlyphScale: 2.2
     - _GradientEnd: 1
     - _GradientStart: 0.35
     - _Growth: 1

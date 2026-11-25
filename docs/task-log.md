@@ -2,6 +2,12 @@
 
 Long per-task notes live here (keep the boards and task files short). Newest first.
 
+## Glyph veins (2026-11-25)
+- Ties the plants to the ruins' builders (gold runes on the stones, glowing glyphs on the explorer's cloak): the stalks and vines carry thin glowing cyan veins with small diamond glyph marks. Shader only (`PlantGrow.shader`, `GlyphMask` / `GlyphLight`); no rebake.
+- Pattern: an iso-line of 3D value noise in object space (width from screen derivatives, faded where it would alias) plus one diamond outline with a centre dot (octahedral distance) in about every other 0.45 m cell. Parts: beanstalk stalk (0), vines, tendrils and pods (.34); never the walking surface (.05-.17), the leaves, flowers or caps. Light: 0.22 at rest (barely visible in daylight), a pulse running root to tip every 7 s (each plant on its own beat), a bright flush in the 0.2 of growth behind the front while growing.
+- Tried and dropped: veins on the Water Collector's rosette (`_GlyphLeaves`): they read as water caustics and turned the plant cyan again, so the collector has none.
+- Checked in Level 1 play mode: staged grown and half-grown plants in the sky, a grown beanstalk on the start island with the pulse caught low, mid and high (plant moved to set its phase), the bridge from the walking view; console clean. Not checked: a player build, a phone (it adds one noise and four hashes per plant pixel; turn `_GlyphGlow` to 0 on Low if a device needs it).
+
 ## Leaf unfurl (2026-11-25)
 - Leaves now grow like the flowers: each appears whole, rolled up small against its root, when the growth front reaches it, and unrolls with a small overshoot. Every vertex is turned about the root toward the sky by an angle that grows with its distance from the root (capped at 2.6 rad), so the blade folds up against the stalk and the tip curls over like a fiddlehead; the leaf is drawn in to 0.3 of its size.
 - Data: the root sits in `UVMap` / `UVPivotY` (Unity object space, like the flower centres) and `UVPivotY`.y = 1 + the growth_t at which the leaf unrolls (0 = not a leaf; contract 5.3, v4.16). Bridge handrail leaves and beanstalk leaves take the instance position (beanstalk: the stalk point, about 0.2 m inside the leaf root) and its growth_t; the collector's four leaf tiers unroll at 0.03 / 0.10 / 0.18 / 0.26 (+ up to 0.05, from their own random stream so the shapes stay), outer first, over a 0.4 window, so the rosette opens from a closed bud and the teal heart opens last.

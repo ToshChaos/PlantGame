@@ -28,7 +28,8 @@ namespace PlantGame.Editor
             mat.SetColor("_BaseColor", Palette.LeafGreen); mat.SetColor("_TipColor", Color.Lerp(Palette.LeafGreen, Palette.CloudWhite, 0.2f)); mat.SetColor("_ShadeColor", Palette.Moss); mat.SetColor("_RimColor", Palette.GlowCyan); mat.SetFloat("_RimStrength", 0.25f);
             mat.SetColor("_FlowerColor", Palette.GlowCyan);                                       // dew dots
             mat.SetFloat("_PartColors", 1f); mat.EnableKeyword("_PARTCOLORS_ON"); mat.SetFloat("_Growth", 1f);
-            mat.SetFloat("_UnfurlWindow", 0.4f);   // the rosette unrolls from a closed bud over most of its 4 s grow, outer tiers first (plants_collector.UNROLL_AT)
+            mat.SetFloat("_UnfurlWindow", 0.4f);
+            mat.SetFloat("_GlyphLeaves", 0f);   // glyph veins on the rosette read as water ripples and turned it cyan again: the collector has none   // the rosette unrolls from a closed bud over most of its 4 s grow, outer tiers first (plants_collector.UNROLL_AT)
             EditorUtility.SetDirty(mat);
 
             int plantLayer = LayerMask.NameToLayer(Layers.PlantName), interact = LayerMask.NameToLayer(Layers.InteractableName);
