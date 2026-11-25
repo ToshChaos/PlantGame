@@ -5,8 +5,9 @@ using PlantGame.Core;
 namespace PlantGame.World
 {
     /// <summary>
-    /// Builds the four goal looks from procedural meshes (ShapeMeshes): a marble flag shrine with a waving pennant, a golden fruit in a leafy
-    /// bush on a rune pedestal, an overgrown marble gate with sliding doors and a portal, a stone-ringed campfire with log seats.
+    /// Builds the five goal looks from procedural meshes (ShapeMeshes): a marble flag shrine with a waving pennant, a golden fruit in a leafy
+    /// bush on a rune pedestal, an overgrown marble gate with sliding doors and a portal, a stone-ringed campfire with log seats, and the
+    /// Heart Tree: an ancient pale tree woven from six strands round a hollow heart chamber, bare until the Heart wakes it.
     /// White marble, rune gold, glow cyan and green foliage, like the arch ruins and the plants.
     /// </summary>
     public static class GoalBuilder
@@ -14,7 +15,7 @@ namespace PlantGame.World
         static Material _portalMat, _emberMat;
 
         /// <summary>World radius of a goal's base (pedestal, plinth, arch steps, benches): WorldGenerator flattens the terrain under it.</summary>
-        public static float Footprint(GoalKind kind) => kind == GoalKind.Fruit ? 1.95f : kind == GoalKind.Gate ? 3.2f : kind == GoalKind.Fire ? 3.0f : 1.45f;
+        public static float Footprint(GoalKind kind) => kind == GoalKind.Fruit ? 1.95f : kind == GoalKind.Gate ? 3.2f : kind == GoalKind.Fire ? 3.0f : kind == GoalKind.HeartTree ? 2.9f : 1.45f;
 
         public static GoalFlag Build(Transform parent, Vector3 pos, GoalKind kind)
         {
@@ -54,15 +55,15 @@ namespace PlantGame.World
                 }
             }
             Mesh petalMesh = null, eyeMesh = null;   // shared by every blossom (built on first use)
-            void Blossom(Vector3 p, Material petals)
+            void Blossom(Vector3 p, Material petals, Transform under = null)
             {
                 petalMesh ??= ShapeMeshes.Ellipsoid(0.07f, 0.02f, 8, 5); eyeMesh ??= ShapeMeshes.Ellipsoid(0.04f, 0.035f, 8, 6);
                 for (int i = 0; i < 6; i++)
                 {
                     float a = i * 1.047f;
-                    Obj("Petal", petalMesh, petals, p + new Vector3(Mathf.Cos(a) * 0.09f, 0f, Mathf.Sin(a) * 0.09f), new Vector3(0, -a * Mathf.Rad2Deg, 0), new Vector3(1.4f, 1f, 0.7f));
+                    Obj("Petal", petalMesh, petals, p + new Vector3(Mathf.Cos(a) * 0.09f, 0f, Mathf.Sin(a) * 0.09f), new Vector3(0, -a * Mathf.Rad2Deg, 0), new Vector3(1.4f, 1f, 0.7f), under);
                 }
-                Obj("BlossomEye", eyeMesh, gold, p + Vector3.up * 0.01f, Vector3.zero, Vector3.one);
+                Obj("BlossomEye", eyeMesh, gold, p + Vector3.up * 0.01f, Vector3.zero, Vector3.one, under);
             }
             var steppedBase = new List<Vector2>();
             void Tier(float r, float y) => steppedBase.Add(new Vector2(r, y));
@@ -180,6 +181,12 @@ namespace PlantGame.World
                     trigger.radius = 2.6f;
                     break;
                 }
+                case GoalKind.HeartTree:
+                {
+                    BuildHeartTree(root.transform, goal, rnd, Obj, Col, Blade, Blossom, Tuft, marble, gold, crystal, leaf, leaf2, white);
+                    trigger.center = new Vector3(0, 1.2f, 0); trigger.radius = 3.4f;
+                    break;
+                }
                 case GoalKind.Fire:
                 {
                     // ring of stones, a second loose ring, moss and grass
@@ -283,6 +290,197 @@ namespace PlantGame.World
                 }
             }
             return goal;
+        }
+
+        delegate GameObject ObjFn(string n, Mesh m, Material mat, Vector3 lp, Vector3 euler, Vector3 sc, Transform under = null);
+        delegate void BlossomFn(Vector3 p, Material petals, Transform under = null);
+
+        /// <summary>
+        /// The Heart Tree (about 7 m): a low marble plinth with a gold rim and rune studs, six pale strands that crawl in over it as roots,
+        /// twist up and bulge apart into a hollow chamber at chest height (the heart floats in a gold cradle there, seen through the gaps),
+        /// close again at a waist and fan out into bare branches with a few pale leaves. `Bloom` holds what grows on waking (leaf clusters,
+        /// blossoms, glowing hanging pods; GoalFlag scales each child up from nothing), `Awake` what switches on (glowing veins up the
+        /// strands, the heart's light, rising motes). The heart starts hidden on round-trip levels (it is the Heart the player brings).
+        /// </summary>
+        static void BuildHeartTree(Transform root, GoalFlag goal, System.Random rnd, ObjFn Obj, System.Action<PrimitiveType, string, Vector3, Vector3> Col,
+                                   System.Action<Transform, Vector3, Vector3, float, Material> Blade, BlossomFn Blossom, System.Action<Vector3, int, float, float> Tuft,
+                                   Material marble, Material gold, Material crystal, Material leaf, Material leaf2, Material white)
+        {
+            var bark = HeartBarkMat();
+            // the bark uses the plants' own shader: vertex colour R = height / 7 m (the glyph pulse runs root to crown), G = .34 (vine:
+            // _BaseColor, glyph veins), B = 0 (no sway), A = 1 (not a flower)
+            Mesh Tint(Mesh m)
+            {
+                var v = m.vertices; var c = new Color[v.Length];
+                for (int i = 0; i < v.Length; i++) c[i] = new Color(Mathf.Clamp01(v[i].y / 7f), 0.34f, 0f, 1f);
+                m.colors = c; return m;
+            }
+            var mist = Kit.Mat("M_FlowerPurple") ?? white;
+            const float plinthR = 2.5f, plinthH = 0.3f;
+            // plinth: a low stepped marble disc, gold rim, rune studs
+            var prof = new List<Vector2> { new Vector2(0.001f, -0.1f), new Vector2(plinthR, -0.1f), new Vector2(plinthR, plinthH * 0.55f), new Vector2(plinthR - 0.2f, plinthH * 0.65f), new Vector2(plinthR - 0.2f, plinthH), new Vector2(0.001f, plinthH) };
+            Obj("Plinth", ShapeMeshes.Lathe(prof, 48, true, null, "HeartPlinth"), marble, Vector3.zero, Vector3.zero, Vector3.one);
+            Col(PrimitiveType.Cylinder, "PlinthCol", new Vector3(0, plinthH * 0.5f, 0), new Vector3(plinthR * 2f, plinthH * 0.5f, plinthR * 2f));
+            Obj("PlinthRim", ShapeMeshes.Torus(plinthR - 0.1f, 0.045f, 56, 8), gold, new Vector3(0, plinthH * 0.6f, 0), Vector3.zero, Vector3.one);
+            var stud = ShapeMeshes.Ellipsoid(0.1f, 0.055f, 10, 6);
+            for (int i = 0; i < 16; i++) { float a = (i + 0.5f) * Mathf.PI * 2f / 16f; Obj("RuneStud", stud, gold, new Vector3(Mathf.Cos(a) * (plinthR - 0.45f), plinthH, Mathf.Sin(a) * (plinthR - 0.45f)), Vector3.zero, Vector3.one); }
+
+            const int strands = 6; const float chamberY = 1.95f, top = 4.5f;
+            // trunk radius by height: roots at the plinth, a bulging chamber, a waist, then fanning out into the branches
+            float Bump(float y, float c, float w) => Mathf.Exp(-(y - c) * (y - c) / (w * w));
+            float TrunkR(float y) => 0.5f + 0.47f * Bump(y, chamberY, 0.62f) - 0.12f * Bump(y, 3.35f, 0.45f) + 0.45f * Mathf.Pow(Mathf.Clamp01((y - 3.5f) / (top - 3.5f)), 1.6f) + 0.1f * Bump(y, 0.4f, 0.4f);
+            var awake = new GameObject("Awake"); awake.transform.SetParent(root, false);
+            var bloom = new GameObject("Bloom"); bloom.transform.SetParent(root, false);
+            var tips = new List<Vector3>();
+            for (int j = 0; j < strands; j++)
+            {
+                float a0 = j * Mathf.PI * 2f / strands + 0.15f * (float)(rnd.NextDouble() - 0.5);
+                var pts = new List<Vector3>();
+                for (int i = 0; i <= 6; i++)   // root: from the ground beyond the plinth, over its edge, in to the trunk
+                {
+                    float s = i / 6f, r = Mathf.Lerp(plinthR + 0.45f, 0.66f, s * s * (3f - 2f * s));
+                    float y = r > plinthR ? 0.04f + 0.3f * (plinthR + 0.45f - r) : plinthH + 0.08f + 0.12f * s;
+                    float a = a0 - 0.25f * (1f - s);
+                    pts.Add(new Vector3(Mathf.Cos(a) * r, y, Mathf.Sin(a) * r));
+                }
+                for (int i = 1; i <= 22; i++)   // trunk strand, twisting a third of a turn on the way up
+                {
+                    float y = Mathf.Lerp(0.5f, top, i / 22f), a = a0 + 0.32f * y, r = TrunkR(y);
+                    pts.Add(new Vector3(Mathf.Cos(a) * r, y, Mathf.Sin(a) * r));
+                }
+                var tipA = a0 + 0.32f * top;
+                var outDir = new Vector3(Mathf.Cos(tipA), 0f, Mathf.Sin(tipA));
+                float reach = 2.3f + 0.6f * (float)rnd.NextDouble(), rise = 1.7f + 0.6f * (float)rnd.NextDouble();
+                var b0 = pts[pts.Count - 1];
+                var branch = new List<Vector3>();
+                for (int i = 1; i <= 8; i++)   // the strand goes on as a branch: out and up, the tip curling over
+                {
+                    float s = i / 8f;
+                    branch.Add(b0 + outDir * (reach * s) + Vector3.up * (rise * Mathf.Sin(s * 1.9f)) + new Vector3(-outDir.z, 0, outDir.x) * (0.4f * s * s));
+                }
+                pts.AddRange(branch);
+                int nTrunk = 7 + 22;
+                Obj("Strand" + j, Tint(ShapeMeshes.Tube(Smooth(pts), q => { float d = q * (pts.Count - 1); return d < 7 ? Mathf.Lerp(0.1f, 0.24f, Mathf.SmoothStep(0f, 1f, d / 7f)) : d < nTrunk ? 0.24f - 0.06f * (d - 7) / 22f : Mathf.Lerp(0.18f, 0.035f, (d - nTrunk) / 8f); }, 9)), bark, Vector3.zero, Vector3.zero, Vector3.one);
+                // a fork half-way along the branch
+                var f0 = branch[3]; var fDir = (outDir + new Vector3(-outDir.z, 0, outDir.x) * (j % 2 == 0 ? 1.1f : -1.1f)).normalized;
+                var fork = new List<Vector3> { f0 };
+                for (int i = 1; i <= 5; i++) { float s = i / 5f; fork.Add(f0 + fDir * (1.4f * s) + Vector3.up * (0.9f * Mathf.Sin(s * 1.7f))); }
+                Obj("Fork" + j, Tint(ShapeMeshes.Tube(fork, q => Mathf.Lerp(0.1f, 0.03f, q), 6)), bark, Vector3.zero, Vector3.zero, Vector3.one);
+                tips.Add(branch[branch.Count - 1]); tips.Add(fork[fork.Count - 1]); tips.Add(branch[5]);
+                // dormant: two pale leaves at each branch tip
+                Blade(root, branch[branch.Count - 1], outDir + Vector3.up * 0.6f, 0.4f, leaf);
+                Blade(root, fork[fork.Count - 1], fDir + Vector3.up * 0.4f, 0.32f, leaf);
+            }
+            // core: fills the gaps between the strands below and above the chamber; its top is the cradle's floor
+            Obj("CoreLow", Tint(ShapeMeshes.Lathe(new List<Vector2> { new Vector2(0.001f, plinthH), new Vector2(0.5f, plinthH), new Vector2(0.46f, 1.15f), new Vector2(0.3f, 1.3f), new Vector2(0.001f, 1.32f) }, 20, false, null, "HeartCoreLow")), bark, Vector3.zero, Vector3.zero, Vector3.one);
+            Obj("CoreHigh", Tint(ShapeMeshes.Lathe(new List<Vector2> { new Vector2(0.001f, 2.62f), new Vector2(0.3f, 2.64f), new Vector2(0.4f, 2.85f), new Vector2(0.28f, 3.6f), new Vector2(0.4f, 4.3f), new Vector2(0.001f, 4.4f) }, 20, false, null, "HeartCoreHigh")), bark, Vector3.zero, Vector3.zero, Vector3.one);
+            Obj("Cradle", ShapeMeshes.Torus(0.26f, 0.04f, 32, 8), gold, new Vector3(0, 1.36f, 0), Vector3.zero, Vector3.one);
+            for (int i = 0; i < 3; i++) Obj("CradleArm" + i, ShapeMeshes.Torus(0.3f, 0.022f, 28, 6), gold, new Vector3(0, chamberY, 0), new Vector3(90f, i * 60f, 0f), Vector3.one);
+            Col(PrimitiveType.Capsule, "TrunkCol", new Vector3(0, 2.4f, 0), new Vector3(1.7f, 2.2f, 1.7f));
+            // the heart in its cradle: dull while the tree sleeps, glowing and beating once it wakes (HeartBeat)
+            var heart = Obj("Heart", ShapeMeshes.Heart(), HeartMat(false), new Vector3(0, chamberY - 0.3f, 0), Vector3.zero, Vector3.one * 1.6f);
+            // what wakes: a warm light in the chamber, motes drifting up through the crown
+            var lg = new GameObject("HeartLight"); lg.transform.SetParent(awake.transform, false); lg.transform.localPosition = new Vector3(0, chamberY, 0);
+            var l = lg.AddComponent<Light>(); l.type = LightType.Point; l.color = new Color(1f, 0.55f, 0.6f); l.range = 9f; l.intensity = 2.2f;
+            Motes.Ambient("CrownMotes", awake.transform, root.position + Vector3.up * 5.2f, new Vector3(5.5f, 2.5f, 5.5f), new Color(0.49f, 0.95f, 0.9f, 1f), new Color(1f, 1f, 1f, 1f), 0.09f, 4f, 0.25f, 9f, 40);
+            awake.SetActive(false);
+            // the crown that grows on waking: leaf clusters round every tip, blossoms on them, glowing pods hanging from the branches
+            // crown clusters use the plants' shader as well: G = .67 (light leaf green) or 1 (white blossom), B = sway (the tops move most)
+            var crown = HeartCrownMat();
+            Mesh Cluster(float rx, float ry, float part)
+            {
+                var m = ShapeMeshes.Ellipsoid(rx, ry, 14, 9); var v = m.vertices; var c = new Color[v.Length];
+                for (int i = 0; i < v.Length; i++) c[i] = new Color(1f, part, Mathf.Clamp01(0.4f + v[i].y / ry * 0.6f), 1f);
+                m.colors = c; return m;
+            }
+            var leafLobe = Cluster(0.7f, 0.5f, 0.67f); var leafLobeS = Cluster(0.45f, 0.34f, 0.67f); var whiteLobe = Cluster(0.5f, 0.38f, 1f);
+            var pod = ShapeMeshes.Ellipsoid(0.11f, 0.17f, 10, 7);
+            for (int i = 0; i < tips.Count; i++)
+            {
+                var p = tips[i]; bool big = i % 3 != 1;
+                float s = big ? 0.9f + 0.35f * (float)rnd.NextDouble() : 0.8f + 0.3f * (float)rnd.NextDouble();
+                Obj("Leaves" + i, big ? leafLobe : leafLobeS, crown, p + Vector3.up * 0.15f, new Vector3(0, (float)rnd.NextDouble() * 360f, 0), Vector3.one * s, bloom.transform);
+                for (int k = 0; k < 2; k++)   // smaller clusters round it, one of them white blossom
+                {
+                    float a = (float)rnd.NextDouble() * 6.283f, rr = 0.55f * s;
+                    Obj("Cluster" + i + "_" + k, k == 0 ? whiteLobe : leafLobeS, crown, p + new Vector3(Mathf.Cos(a) * rr, 0.1f + 0.25f * (float)rnd.NextDouble(), Mathf.Sin(a) * rr), new Vector3(0, (float)rnd.NextDouble() * 360f, 0), Vector3.one * (0.75f + 0.3f * (float)rnd.NextDouble()), bloom.transform);
+                }
+                for (int k = 0; k < (big ? 3 : 2); k++)
+                {
+                    float a = (float)rnd.NextDouble() * 6.283f, rr = (big ? 0.75f : 0.48f) * s;
+                    Blossom(p + new Vector3(Mathf.Cos(a) * rr, 0.35f * s + 0.15f * (float)rnd.NextDouble(), Mathf.Sin(a) * rr), k % 2 == 0 ? white : mist, bloom.transform);
+                }
+                if (i % 3 == 2)
+                {
+                    var hang = p + Vector3.down * (0.9f + 0.4f * (float)rnd.NextDouble());
+                    var vine = Obj("PodVine" + i, ShapeMeshes.Tube(new List<Vector3> { p, Vector3.Lerp(p, hang, 0.5f) + new Vector3(0.06f, 0, 0.04f), hang }, q => 0.018f, 4), leaf2, Vector3.zero, Vector3.zero, Vector3.one, bloom.transform);
+                    Obj("Pod" + i, pod, crystal, hang + Vector3.down * 0.12f, Vector3.zero, Vector3.one, bloom.transform);
+                }
+            }
+            Tuft(Vector3.zero, 22, plinthR + 0.55f, 0.5f);
+            goal.bloom = bloom.transform; goal.heart = heart.transform; goal.heartAwake = HeartMat(true); goal.veins = bark; goal.enableOnUse = awake; goal.raiseSeconds = 3.2f;
+        }
+
+        /// <summary>Catmull-Rom resample (4 points per segment), so a strand bends smoothly instead of kinking at its control points.</summary>
+        static List<Vector3> Smooth(List<Vector3> p)
+        {
+            var o = new List<Vector3>();
+            for (int i = 0; i < p.Count - 1; i++)
+            {
+                Vector3 a = p[Mathf.Max(0, i - 1)], b = p[i], c = p[i + 1], d = p[Mathf.Min(p.Count - 1, i + 2)];
+                for (int k = 0; k < 3; k++)
+                {
+                    float t = k / 3f, t2 = t * t, t3 = t2 * t;
+                    o.Add(0.5f * (2f * b + (-a + c) * t + (2f * a - 5f * b + 4f * c - d) * t2 + (-a + 3f * b - 3f * c + d) * t3));
+                }
+            }
+            o.Add(p[p.Count - 1]);
+            return o;
+        }
+
+        static Material _heartBark;
+        /// <summary>The Heart Tree's bark: a copy of the plants' M_PlantGrow (fully grown), pale silver-sage with the triplanar bark texture,
+        /// the cyan rim and the glyph veins, dim while it sleeps (GoalFlag brightens `_GlyphGlow` when it wakes). Shared and reset per build.</summary>
+        public static Material HeartBarkMat()
+        {
+            if (_heartBark == null)
+            {
+                var src = Kit.Mat("M_PlantGrow");
+                _heartBark = src != null ? new Material(src) { name = "M_HeartBark", hideFlags = HideFlags.DontSave } : RuntimeMats.NewLit("M_HeartBark", new Color(0.86f, 0.89f, 0.84f));
+            }
+            var m = _heartBark;
+            m.SetFloat("_Growth", 1f); m.SetFloat("_PartColors", 1f); m.EnableKeyword("_PARTCOLORS_ON");
+            m.SetColor("_BaseColor", Palette.Hex("DCE3D6")); m.SetColor("_ShadeColor", Palette.Hex("8FA3B5"));
+            m.SetFloat("_RimStrength", 0.45f); m.SetFloat("_GlyphGlow", 0.25f); m.SetFloat("_GlyphScale", 1.6f); m.SetFloat("_Sway", 0f);
+            return m;
+        }
+
+        static Material _heartCrown;
+        /// <summary>The Heart Tree's crown: another M_PlantGrow copy in the plants' leaf green and cloud white, swaying a little.</summary>
+        static Material HeartCrownMat()
+        {
+            if (_heartCrown == null)
+            {
+                var src = Kit.Mat("M_PlantGrow");
+                _heartCrown = src != null ? new Material(src) { name = "M_HeartCrown", hideFlags = HideFlags.DontSave } : RuntimeMats.NewLit("M_HeartCrown", Palette.Hex("8FCB98"));
+            }
+            var m = _heartCrown;
+            m.SetFloat("_Growth", 1f); m.SetFloat("_PartColors", 1f); m.EnableKeyword("_PARTCOLORS_ON");
+            m.SetColor("_BaseColor", Palette.Hex("5DB46B")); m.SetColor("_TipColor", Palette.Hex("F4F8F6")); m.SetColor("_ShadeColor", Palette.Hex("2F7D4F"));
+            m.SetFloat("_RimStrength", 0.4f); m.SetFloat("_GlyphGlow", 0f); m.SetFloat("_Sway", 0.03f);
+            return m;
+        }
+
+        static Material _heartDull, _heartGlow;
+        /// <summary>The heart in the tree: a dull rose stone while it sleeps, the Heart Seed's red glowing once it wakes.</summary>
+        public static Material HeartMat(bool glow)
+        {
+            if (!glow) return _heartDull != null ? _heartDull : _heartDull = RuntimeMats.NewLit("M_HeartDull", new Color(0.62f, 0.45f, 0.47f));
+            if (_heartGlow != null) return _heartGlow;
+            var m = RuntimeMats.NewLit("M_HeartGlow", new Color(0.9f, 0.14f, 0.2f));
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.6f);
+            m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", new Color(1f, 0.12f, 0.18f) * 0.55f);
+            return _heartGlow = m;
         }
 
         /// <summary>The golden fruit: a plump apple shape, shallow dimples at the stem and the base, five soft lobes.</summary>

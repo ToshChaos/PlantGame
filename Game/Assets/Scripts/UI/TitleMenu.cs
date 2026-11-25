@@ -236,7 +236,7 @@ namespace PlantGame.UI
         /// <summary>The best time of a level, or -- when it was not finished yet.</summary>
         string BestLines(string key) { var b = SaveService.BestTime(key); return "Best time: " + (b.HasValue ? Fmt(b.Value) : "--"); }
 
-        static string GoalName(GoalKind g) => g == GoalKind.Fruit ? "golden fruit" : g == GoalKind.Gate ? "gate" : g == GoalKind.Fire ? "campfire" : "flag";
+        static string GoalName(GoalKind g) => g == GoalKind.HeartTree ? "Heart Tree" : g == GoalKind.Fruit ? "golden fruit" : g == GoalKind.Gate ? "gate" : g == GoalKind.Fire ? "campfire" : "flag";
 
         static string Fmt(float t) { int s = (int)t; return (s / 60).ToString("00") + ":" + (s % 60).ToString("00"); }
 

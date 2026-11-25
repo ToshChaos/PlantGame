@@ -88,7 +88,7 @@ namespace PlantGame.World
                 foreach (var mb in p.GetComponents<MonoBehaviour>())
                 {
                     if (mb == null || !Still(mb)) return false;
-                    if (mb is GoalFlag g && (Under(t, g.cloth) || Under(t, g.doorLeft) || Under(t, g.doorRight))) return false;
+                    if (mb is GoalFlag g && (Under(t, g.cloth) || Under(t, g.doorLeft) || Under(t, g.doorRight) || Under(t, g.bloom) || Under(t, g.heart))) return false;
                 }
             }
             return true;

@@ -59,7 +59,7 @@ namespace PlantGame.Editor
             levels.Add(Level("level_3", "3: Water from the Sky", "Rain, but no water to carry: a dew patch on the first island holds one drop; grow a Water Collector from the second island's dew seed and wait for every charge.", 3357, 4, LevelTheme.Rain, GoalKind.Fire, WaterMode.CollectorOnly, new[] { B, P, L }));
             levels.Add(Level("level_4", "4: Skyfall", "Climb the beanstalk. At the top, pick a leaf from the glowing leaf plant (Q), jump off the edge and press E in the air to glide.", 4413, 5, LevelTheme.Sunset, GoalKind.Gate, WaterMode.Sources, new[] { B, L, G, B }));
             levels.Add(Level("level_5", "5: Stepping Stones", "Seven islands, six gaps and only four seed slots. Plan what you carry.", 20261, 7, LevelTheme.Sunny, GoalKind.Gate, WaterMode.Sources, null));
-            var back = Level("level_6", "6: There and Back", "Something precious waits far away. Bring it home.", 6619, 3, LevelTheme.Sunrise, GoalKind.Gate, WaterMode.Sources, new[] { B, L });
+            var back = Level("level_6", "6: There and Back", "Something precious waits far away. Bring it home.", 6619, 3, LevelTheme.Sunrise, GoalKind.HeartTree, WaterMode.Sources, new[] { B, L });   // the Heart goes back into the Heart Tree
             back.roundTrip = true; EditorUtility.SetDirty(back);
             levels.Add(back);
             // ten levels
@@ -67,7 +67,7 @@ namespace PlantGame.Editor
             var windy = Level("level_8", "8: Windy Summit", "Climb to the top. The wind pushes harder the higher you go.", 8843, 6, LevelTheme.Sunny, GoalKind.Flag, WaterMode.Sources, new[] { B, L, L, B, L });
             windy.wind = true; windy.spiral = true; EditorUtility.SetDirty(windy);
             var fog = Level("level_9", "9: Into the Mist", "Dense fog. Look for the warm glow, listen for water.", 9967, 5, LevelTheme.Fog, GoalKind.Gate, WaterMode.Sources, new[] { B, P, B, L });
-            var storm = Level("level_10", "10: Storm Season", "Eight islands, rain and gusts. Everything you have learned.", 10303, 8, LevelTheme.Rain, GoalKind.Fruit, WaterMode.Sources, new[] { B, L, B, P, L, B, P });
+            var storm = Level("level_10", "10: Storm Season", "Eight islands, rain and gusts. Everything you have learned.", 10303, 8, LevelTheme.Rain, GoalKind.HeartTree, WaterMode.Sources, new[] { B, L, B, P, L, B, P });   // the last level ends at the Heart Tree
             storm.wind = true; EditorUtility.SetDirty(storm);
             levels.Add(snowy); levels.Add(windy); levels.Add(fog); levels.Add(storm);
             kit.levels = levels.ToArray();

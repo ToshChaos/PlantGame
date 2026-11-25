@@ -21,7 +21,7 @@ MonoBehaviour:
   waterMode: 0
   theme: 1
   wind: 1
-  goal: 1
+  goal: 4
   roundTrip: 0
   spiral: 0
   sequence: 00000000010000000000000002000000010000000000000002000000i

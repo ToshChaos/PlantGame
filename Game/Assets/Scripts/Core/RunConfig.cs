@@ -6,7 +6,7 @@ namespace PlantGame.Core
     public enum LevelTheme { Sunny, Rain, Autumn, Snow, Fog, Sunset, Sunrise }
 
     /// <summary>What you reach at the end of a level (all raise the same win): a flag, a golden fruit, a gate or a campfire.</summary>
-    public enum GoalKind { Flag, Fruit, Gate, Fire }
+    public enum GoalKind { Flag, Fruit, Gate, Fire, HeartTree }   // append only: levels store the number
 
     public static class WorldTheme
     {
