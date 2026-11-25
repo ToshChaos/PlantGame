@@ -10,7 +10,7 @@ The plant grows along Blender +Z (= Unity +Y) as a mushroom patch: N convex caps
 pad k at height (k+1)/N * Rise, angle start + k*Twist (+ wobble), radius Reach * (0.25 + 0.75 k/(N-1)). There is no central stem: every cap has
 its own stalk, added at bake time (`add_stalks`), which rises from the planting spot and leans out to its cap. White spots sit on every cap;
 variants with two caps get a small decorative mushroom (padi -1, no collider). The sprout is two puffballs at the planting spot.
-growth_t: R = 0.085 + 0.915 * z / Rise (the sprout owns R <= 0.075), G = part id (1 stalks + white spots, .92 caps = blue in the shader (_CapColor, Palette.MushroomCap)), B = sway weight
+growth_t: R = 0.085 + 0.915 * z / Rise (the sprout owns R <= 0.075), G = part id (1 stalks + white spots, .92 caps = pale red in the shader (_CapColor, Palette.MushroomCap)), B = sway weight
 (0 everywhere: caps, spots and stalks never sway; they only squash), A = 1 (no flowers).
 Extra float attribute `padi` (pad index, pads only) is used by the bake to build COL_ boxes and by the jump check; FBX does not export it.
 Reuses the node helpers and preview material of plants_bridge.py.
