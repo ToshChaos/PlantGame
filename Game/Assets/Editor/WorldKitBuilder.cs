@@ -67,8 +67,8 @@ namespace PlantGame.Editor
             var windy = Level("level_8", "8: Windy Summit", "Climb to the top. The wind pushes harder the higher you go.", 8843, 6, LevelTheme.Sunny, GoalKind.Flag, WaterMode.Sources, new[] { B, L, L, B, L });
             windy.wind = true; windy.spiral = true; EditorUtility.SetDirty(windy);
             var fog = Level("level_9", "9: Into the Mist", "Dense fog. Look for the warm glow, listen for water.", 9967, 5, LevelTheme.Fog, GoalKind.Gate, WaterMode.Sources, new[] { B, P, B, L });
-            var storm = Level("level_10", "10: Storm Season", "Eight islands, rain and gusts. Everything you have learned.", 10303, 8, LevelTheme.Rain, GoalKind.HeartTree, WaterMode.Sources, new[] { B, L, B, P, L, B, P });   // the last level ends at the Heart Tree
-            storm.wind = true; EditorUtility.SetDirty(storm);
+            var storm = Level("level_10", "10: Storm Season", "Eight islands, rain and gusts. Everything you have learned: fetch the Heart from the far end and bring it home.", 10303, 8, LevelTheme.Rain, GoalKind.HeartTree, WaterMode.Sources, new[] { B, L, B, P, L, B, P });   // the last level: a Heart round trip to the Heart Tree
+            storm.wind = true; storm.roundTrip = true; EditorUtility.SetDirty(storm);
             levels.Add(snowy); levels.Add(windy); levels.Add(fog); levels.Add(storm);
             kit.levels = levels.ToArray();
             EditorUtility.SetDirty(kit);

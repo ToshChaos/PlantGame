@@ -97,7 +97,7 @@ namespace PlantGame.World
             if (c.allowedKinds != null) foreach (var k in c.allowedKinds) if (k != PlantKind.Collector && !kinds.Contains(k)) kinds.Add(k);
             if (kinds.Count == 0) kinds.Add(PlantKind.Bridge);
 
-            var p = new LevelPlan { layoutSeed = c.seed ^ unchecked(attempt * (int)0x9E3779B1), islandCount = n, attempt = attempt, collectorOnly = WorldTheme.ResolveWater(c) == WaterMode.CollectorOnly, roundTrip = c.roundTrip, spiral = c.spiral };
+            var p = new LevelPlan { layoutSeed = c.seed ^ unchecked(attempt * (int)0x9E3779B1), islandCount = n, attempt = attempt, collectorOnly = WorldTheme.ResolveWater(c) == WaterMode.CollectorOnly, roundTrip = WorldTheme.ResolveRoundTrip(c), spiral = c.spiral };
             float heading = 0f; PlantKind prev = PlantKind.Collector; int run = 0;
             for (int i = 0; i < n - 1; i++)
             {
@@ -120,7 +120,7 @@ namespace PlantGame.World
             p.mainLinks = n - 1; p.goalIsland = n - 1;
             // optional side islands: dead ends off a main island that has water (so a charge is always at hand), stocked with a bonus.
             // They use their own random, so the main chain of a seed does not change with them.
-            int sides = fixedSeq || c.roundTrip ? c.sideIslands : (n >= 8 ? 1 + (new System.Random(c.seed ^ 0x51DE).Next(2)) : n >= 6 ? 1 : 0) + c.sideIslands;
+            int sides = fixedSeq || WorldTheme.ResolveRoundTrip(c) ? c.sideIslands : (n >= 8 ? 1 + (new System.Random(c.seed ^ 0x51DE).Next(2)) : n >= 6 ? 1 : 0) + c.sideIslands;
             var srnd = new System.Random(unchecked(c.seed * 2654435) ^ 0x51DE5 ^ unchecked(attempt * 40503));
             var sideKinds = kinds.FindAll(x => x != PlantKind.Glider);
             if (sideKinds.Count == 0) sideKinds.Add(PlantKind.Bridge);

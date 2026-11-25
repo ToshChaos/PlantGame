@@ -56,7 +56,7 @@ namespace PlantGame.Tests
 
         // Golden worlds: the seed-code promise. If one of these changes, a generator change altered existing worlds:
         // bump SeedCode.GeneratorVersion if that was intended, then re-record the values (run this test and copy the actual).
-        [TestCase(1101, 3, 1, "5i/4l/0EEAF62A")]
+        [TestCase(1101, 3, 1, "5i/4l/B6F26DD3")]   // v4: a random round trip now (was 0EEAF62A)
         [TestCase(14032468, 8, 7, "8i/9l/4CD236CC")]
         [TestCase(15386617, 8, 7, "8i/9l/E982576F")]
         [TestCase(4299, 8, 7, "8i/9l/3F7D02CB")]

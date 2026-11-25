@@ -2,6 +2,11 @@
 
 Long per-task notes live here (keep the boards and task files short). Newest first.
 
+## Heart round trips (2026-11-25)
+- Random / code levels are Heart round trips about one in five (`WorldTheme.ResolveRoundTrip`, seeded; `SeedCode.GeneratorVersion` 4, golden seed 1101 re-recorded); every round trip ends at the Heart Tree (`ResolveGoal`, before the snow rule); the default goal stays the gate. Level 10 is a round trip too.
+- Placement: the Heart Tree's spot is fixed before the water and seed plants (`treeSpot` in `WorldGenerator`), within 6 m of view of the spawn on round trips; ponds keep `Isle.goalClear` (4.8 m + radius), `Spot` keeps goalClear + 1.2 m (+2.5 m for the tall bamboo), scenery trees 7.5 m.
+- Checked: 400 random seeds validate (80 round trips); play-mode overlap sweep clean on Levels 6 and 10 and seed 50000; seed 50111 had the bamboo in the crown before the +2.5 m bamboo pad, which is NOT re-checked yet (re-run the sweep on round-trip seeds 50111, 50296 and a few more).
+
 ## Heart Tree goal (2026-11-25)
 - The game's pitch ends at the Heart Tree, but the goals were a flag, golden fruit, gate and campfire. New fifth goal, `GoalKind.HeartTree`, built in `GoalBuilder.BuildHeartTree`: six pale strands crawl in over a marble plinth (gold rim, rune studs) as roots, twist up a third of a turn, bulge apart into a hollow chamber at chest height (a gold cradle, seen through the gaps), close at a waist and fan out into bare branches with a few leaves. Bark and crown use runtime copies of `M_PlantGrow` (triplanar bark, cyan rim, glyph veins dim at rest), so the tree belongs with the plants the player grows.
 - On use the heart appears in the cradle (round trip: the Heart the player brought) or lights up (Level 10: it was a dull rose stone), glows red and beats (`HeartBeat`: lub-dub, swelling its light); the glyph veins brighten; the crown grows in from the trunk outwards with a small overshoot (leaf-green and white clusters, blossoms, glowing hanging pods); motes drift up through it. Everything animates on unscaled time, so it plays behind the results screen.

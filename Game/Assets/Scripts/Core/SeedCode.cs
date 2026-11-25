@@ -13,7 +13,7 @@ namespace PlantGame.Core
     /// </summary>
     public static class SeedCode
     {
-        public const int GeneratorVersion = 3;   // bump when world-gen output changes; old codes then warn
+        public const int GeneratorVersion = 4;   // bump when world-gen output changes; old codes then warn (4: random levels can be Heart round trips)
         public const int SeedBits = 24, SeedMask = (1 << SeedBits) - 1;
 
         static readonly string[] Words =

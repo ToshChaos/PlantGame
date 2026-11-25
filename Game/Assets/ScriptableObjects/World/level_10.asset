@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: PlantGame.Runtime::PlantGame.Core.LevelDefinition
   id: level_10
   title: '10: Storm Season'
-  description: Eight islands, rain and gusts. Everything you have learned.
+  description: 'Eight islands, rain and gusts. Everything you have learned: fetch the Heart from the far end and bring it home.'
   seed: 10303
   islandCount: 8
   allowedKinds: 000000000100000002000000i
@@ -22,7 +22,7 @@ MonoBehaviour:
   theme: 1
   wind: 1
   goal: 4
-  roundTrip: 0
+  roundTrip: 1
   spiral: 0
   sequence: 00000000010000000000000002000000010000000000000002000000i
   sideIslands: 0

@@ -93,9 +93,15 @@ namespace PlantGame.World
                     var dir = LevelLayout.Dir(heads[k]); var L = links[k];
                     MakeSoil(I, L, I.centre + dir * lay.soilFwds[k], dir, "Soil_" + L.kind + "_" + k, terrain, lay.reaches[k], lay.rises[k]);
                 }
-                // the Heart Tree goes in after the water and is wide (roots to 2.7 m): ponds and their reeds keep clear of its spot
-                if (!plan.roundTrip && i == goalIsle && WorldTheme.ResolveGoal(config) == GoalKind.HeartTree)
-                    I.goalClear = new Vector3(I.centre.x, I.centre.z, GoalBuilder.Footprint(GoalKind.HeartTree) + 1.5f);
+                // the Heart Tree is wide (roots to 2.7 m, crown about 4.5 m): its spot is fixed before the water and the seed plants, which
+                // keep clear of it (ponds: Isle.goalClear + their radius; Spot: goalClear + 1.2 m, 2.5 m for the tall bamboo; scenery trees: the 7.5 m keep)
+                Vector3 treeSpot = I.centre;
+                if (WorldTheme.ResolveGoal(config) == GoalKind.HeartTree && i == (plan.roundTrip ? 0 : goalIsle))
+                {
+                    if (plan.roundTrip) treeSpot = Spot(I, rnd, 0.3f, 0.7f, 6.5f, spawn.transform.position, 6f);   // round trip: on the start island, in view of the spawn (the seed plants want the far side)
+                    I.goalClear = new Vector3(treeSpot.x, treeSpot.z, GoalBuilder.Footprint(GoalKind.HeartTree) + 1.5f);
+                    I.keep.Add(new Vector4(treeSpot.x, treeSpot.z, 7.5f, 8f));
+                }
                 // water: only on some islands (the first always has it): a pond or a winding stream, away from the lanes
                 if (!collectorOnly && (plan.waterIslands.Contains(i) || (showcaseWater && i == 1))) WaterFeature(I, rnd, showcaseWater && i == 1, Theme == LevelTheme.Fog);
                 else if (i > 0 && !showcaseWater && Theme != LevelTheme.Snow && Scenery.Hash01(plan.layoutSeed + i, 303) < 0.3) WaterFeature(I, new System.Random(plan.layoutSeed * 31 + i * 7 + 3), false, false, true);   // swamp pond: green, not drinkable (own random)
@@ -146,14 +152,14 @@ namespace PlantGame.World
                     var item = Kit.Item(s.item);
                     if (item == null || item.worldPrefab == null) { Debug.LogWarning("[PlantGame] Missing seed item " + s.item); continue; }
                     bool tree = s.item == "vine_seed";
-                    var pos = i == 0 ? Spot(I, rnd, 0.3f, 0.75f, 5.5f, spawnPos, SeedFromSpawn) : Spot(I, rnd, 0.3f, 0.6f, 5.5f);
+                    var pos = i == 0 ? Spot(I, rnd, 0.3f, 0.75f, 5.5f, spawnPos, SeedFromSpawn, tree ? 2.5f : 1.2f) : Spot(I, rnd, 0.3f, 0.6f, 5.5f, null, 0f, tree ? 2.5f : 1.2f);   // the bamboo is tall: it keeps out of the Heart Tree's crown
                     SeedSource(I.go.transform, pos, item, tree, s.index, s.drop, s.maxAlive, spawnPlayer);
                 }
                 if (i == (plan.roundTrip ? 0 : goalIsle))
                 {
                     // round trip: the goal waits on the start island, away from the spawn and the lanes
                     var gkind = WorldTheme.ResolveGoal(config);
-                    var gpos = plan.roundTrip ? Spot(I, rnd, 0.3f, 0.7f, gkind == GoalKind.HeartTree ? 6.5f : 5f, spawnPos, 9f) : I.centre;   // the Heart Tree's roots need more room from ponds and soils
+                    var gpos = gkind == GoalKind.HeartTree ? treeSpot : plan.roundTrip ? Spot(I, rnd, 0.3f, 0.7f, 5f, spawnPos, 9f) : I.centre;   // the Heart Tree's spot was fixed before the water
                     var gt = I.go.GetComponent<IslandTerrain>();
                     if (gt != null)   // a flat pad at the mean ground height under the goal's base, so it neither floats on a slope nor sinks into a bump
                     {
@@ -380,7 +386,7 @@ namespace PlantGame.World
         }
 
         /// <summary>A random free spot on an island between rMin..rMax of its radius, clear of lanes and earlier spots.</summary>
-        static Vector3 Spot(Isle I, System.Random rnd, float rMin, float rMax, float clear, Vector3? farFrom = null, float farDist = 0f)
+        static Vector3 Spot(Isle I, System.Random rnd, float rMin, float rMax, float clear, Vector3? farFrom = null, float farDist = 0f, float goalPad = 1.2f)
         {
             Vector3 best = I.centre; float bestScore = -1f;
             for (int t = 0; t < 60; t++)
@@ -396,6 +402,7 @@ namespace PlantGame.World
                     if (along > -2f) score = Mathf.Min(score, perp + 2f);
                 }
                 if (farFrom.HasValue && farDist > 0f) score = Mathf.Min(score, clear * Vector2.Distance(new Vector2(p.x, p.z), new Vector2(farFrom.Value.x, farFrom.Value.z)) / farDist);   // >= clear only when far enough
+                if (I.goalClear.z > 0f) score = Mathf.Min(score, clear * Vector2.Distance(new Vector2(p.x, p.z), new Vector2(I.goalClear.x, I.goalClear.y)) / (I.goalClear.z + goalPad));   // seed plants and pond fallbacks stay off the Heart Tree's roots (patches up to 2.7 m wide: pad 1.2) and out of its crown (tall ones: pad 2.5)
                 if (score >= clear) { I.keep.Add(new Vector4(p.x, p.z, 3.5f, 7f)); return p; }
                 if (score > bestScore) { bestScore = score; best = p; }
             }
@@ -544,7 +551,7 @@ namespace PlantGame.World
                 }
                 if (rel.magnitude + r * 0.8f > I.shape.Edge(Mathf.Atan2(rel.z, rel.x)) * 0.88f) return false;
                 foreach (var k in I.keep) if (Vector2.Distance(new Vector2(p.x, p.z), new Vector2(k.x, k.y)) < 1.8f + r) return false;
-                if (I.goalClear.z > 0f && Vector2.Distance(new Vector2(p.x, p.z), new Vector2(I.goalClear.x, I.goalClear.y)) < I.goalClear.z + r) return false;
+                if (I.goalClear.z > 0f && Vector2.Distance(new Vector2(p.x, p.z), new Vector2(I.goalClear.x, I.goalClear.y)) < I.goalClear.z + r) return false;   // the Heart Tree
                 foreach (var h in I.outHeadings)
                 {
                     var d = LevelLayout.Dir(h); float along = Vector3.Dot(rel, d); float perp = (rel - d * along).magnitude;

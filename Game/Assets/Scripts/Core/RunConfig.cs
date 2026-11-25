@@ -32,9 +32,18 @@ namespace PlantGame.Core
             return (unchecked((int)((uint)c.seed * 2246822519u) >> 9) & 7) < 2;
         }
 
+        /// <summary>Round trip (fetch the Heart from the farthest island, bring it home to the Heart Tree): curated levels say so themselves;
+        /// random / code levels get one from the seed, about one in five.</summary>
+        public static bool ResolveRoundTrip(RunConfig c)
+        {
+            if (!string.IsNullOrEmpty(c.levelId)) return c.roundTrip;
+            return (unchecked((uint)c.seed * 0x85EBCA6Bu) >> 11) % 100u < RandomRoundTripPercent;
+        }
+        public const uint RandomRoundTripPercent = 20;
+
         public static GoalKind ResolveGoal(RunConfig c)
         {
-            if (c.roundTrip) return GoalKind.HeartTree;   // the Heart the player carries home goes back into the Heart Tree
+            if (ResolveRoundTrip(c)) return GoalKind.HeartTree;   // the Heart the player carries home goes back into the Heart Tree
             if (Resolve(c) == LevelTheme.Snow) return GoalKind.Fire;   // snowy levels always end at the campfire
             if (!string.IsNullOrEmpty(c.levelId)) return c.goal;
             return GoalKind.Gate;   // the default goal: the temple gate to the next level
