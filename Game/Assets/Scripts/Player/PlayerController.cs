@@ -155,7 +155,7 @@ namespace PlantGame.Player
             if (model != null) _modelBase = model.localPosition;
         }
 
-        // A mushroom cap that dips under the player lowers the model with it (PlantInstance reports the dip every frame while it
+        // A mushroom cap or a vine bridge that dips under the player lowers the model with it (PlantInstance reports the dip every frame while it
         // springs; the collider and the camera stay put). The deepest report of the frame wins, LateUpdate applies it once.
         float _sink, _sinkShown; Vector3 _modelBase;
         public void SinkModel(float metres) { if (Mathf.Abs(metres) > Mathf.Abs(_sink)) _sink = metres; }

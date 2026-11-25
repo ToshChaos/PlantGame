@@ -61,6 +61,7 @@ Shader "PlantGame/PlantGrow"
         _GillGlow ("Glow under mushroom caps (rim colour, part ids .88-.97)", Range(0, 2)) = 0
         [HideInInspector] _Bend ("Stalk bend: tip offset x, z (object space, m), stalk height (z); set per plant by PlantInstance", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Squash ("Cap squash: object-space point (xyz), depth in m (w); set per plant by PlantInstance", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _Sag ("Bridge sag: load z, anchor z, tip z (object space), depth in m (w); set per plant by PlantInstance", Vector) = (0, 0, 0, 0)
     }
 
     SubShader
@@ -105,6 +106,7 @@ Shader "PlantGame/PlantGrow"
             float _GillGlow;
             float4 _Squash;
             float4 _Bend;
+            float4 _Sag;
         CBUFFER_END
 
         TEXTURE2D(_BarkTex); SAMPLER(sampler_BarkTex);
@@ -183,6 +185,18 @@ Shader "PlantGame/PlantGrow"
             return float3(_Bend.x, 0.0, _Bend.y) * (h * h);
         }
 
+        // A grown vine bridge gives under the player like a rope under a weight: everything on it (deck, rails, leaves) dips, zero at the
+        // anchor and the tip and deepest under the feet (_Sag.x, along object-space z between _Sag.y and _Sag.z), rounded at both. PlantInstance
+        // springs the depth (_Sag.w); colliders stay put and the player's model sinks with the deck.
+        float3 SagOS(float3 p)
+        {
+            if (_Sag.w == 0.0) return float3(0.0, 0.0, 0.0);
+            float len = max(_Sag.z - _Sag.y, 0.01);
+            float s = saturate((p.z - _Sag.y) / len), s0 = clamp((_Sag.x - _Sag.y) / len, 0.03, 0.97);
+            float f = s < s0 ? s / s0 : (1.0 - s) / (1.0 - s0);
+            return float3(0.0, -_Sag.w * f * f * (3.0 - 2.0 * f), 0.0);
+        }
+
         // How far a flower has opened (0 bud, 1 open): it starts when the growth front reaches its centre (a = vertex colour A). A flower
         // near the tip gets a shorter window, so every flower is fully open at growth 1.
         float FlowerOpen(float a)
@@ -251,7 +265,7 @@ Shader "PlantGame/PlantGrow"
             float t = saturate((_Growth - growthT) / _TaperLength);
             float fade = 1.0 - smoothstep(0.92, 1.0, _Growth);
             p -= normalOS * (_TaperAmount * (1.0 - t) * fade * (1.0 - max(flower, leaf)));
-            posOS = p + SwayOS(positionOS, col.b) + SquashOS(positionOS, col.g) + BendOS(positionOS);
+            posOS = p + SwayOS(positionOS, col.b) + SquashOS(positionOS, col.g) + BendOS(positionOS) + SagOS(positionOS);
         }
 
         // Glyph veins: the plants carry the magic of the ruins' builders (gold runes on the stones, glowing glyphs on the explorer's cloak).

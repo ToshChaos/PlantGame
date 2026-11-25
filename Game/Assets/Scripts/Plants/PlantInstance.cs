@@ -48,6 +48,7 @@ namespace PlantGame.Plants
 
         void OnPlayerLanded()
         {
+            if (kind == PlantKind.Bridge && IsGrown) _sagKick = true;   // Sag() gives it a push if the landing was on this bridge
             if (kind != PlantKind.Platform || !IsGrown) return;
             var pc = PlantGame.Player.PlayerController.Instance; if (pc == null) return;
             Vector3 p = pc.transform.position;
@@ -109,6 +110,56 @@ namespace PlantGame.Plants
             float z = 0.6f * Mathf.Sin(t * 6.283f / 6.1f + _bendPhase * 0.6f);
             var v = new Vector4(x * w, z * w, _bendHeight, 0f);
             foreach (var r in _renderers) { if (r == null) continue; r.GetPropertyBlock(_mpb); _mpb.SetVector(BendId, v); r.SetPropertyBlock(_mpb); }
+        }
+
+        // a grown vine bridge gives under the player like a rope: the shader dips it round their feet (deepest mid-span, nothing at the
+        // ends) on a damped spring, with a kick when they land on it, and it springs back when they step off. Colliders stay put.
+        static readonly int SagId = Shader.PropertyToID("_Sag");
+        const float SagMid = 0.2f, SagStiff = 90f, SagDamp = 9f, SagKick = 1.4f;   // metres mid-span; spring (1/s^2); damping (1/s); landing (m/s)
+        float _sagDepth, _sagVel, _sagS = 0.5f; bool _sagKick, _sagShown; BridgePods _pods;
+        Vector2[] _sagEnds;   // per renderer: Anchor z and Tip z in its object space
+
+        void Sag()
+        {
+            if (_sagEnds == null)
+            {
+                _sagEnds = new Vector2[_renderers.Length];
+                if (!TryGetEnds(out var a, out var t)) return;
+                for (int i = 0; i < _renderers.Length; i++)
+                    if (_renderers[i] != null) _sagEnds[i] = new Vector2(_renderers[i].transform.InverseTransformPoint(a).z, _renderers[i].transform.InverseTransformPoint(t).z);
+            }
+            var pc = PlantGame.Player.PlayerController.Instance;
+            bool on = false;
+            if (pc != null && pc.CurrentState == PlantGame.Player.PlayerController.State.Grounded && TryGetEnds(out var anc, out var tip))
+            {
+                var ab = tip - anc; ab.y = 0f; var rel = pc.transform.position - anc; rel.y = 0f;
+                float s = Vector3.Dot(rel, ab) / Mathf.Max(0.01f, ab.sqrMagnitude);
+                if (s > -0.05f && s < 1.05f && (rel - ab * s).sqrMagnitude < 4f   // near the span: then ask what the feet stand on
+                    && Physics.Raycast(pc.transform.position + Vector3.up * 0.3f, Vector3.down, out var hit, 1.1f, Layers.WalkableMask, QueryTriggerInteraction.Ignore)
+                    && _cols.Contains(hit.collider))
+                {
+                    on = true; _sagS = Mathf.Clamp01(s);
+                    if (_sagKick) _sagVel += SagKick;
+                }
+            }
+            _sagKick = false;
+            if (!on && !_sagShown && _sagDepth == 0f) return;
+            float target = on ? SagMid * 4f * _sagS * (1f - _sagS) : 0f;   // a rope gives most mid-span
+            float dt = Mathf.Min(Time.deltaTime, 1f / 30f);
+            _sagVel += (SagStiff * (target - _sagDepth) - SagDamp * _sagVel) * dt;
+            _sagDepth += _sagVel * dt;
+            if (!on && Mathf.Abs(_sagDepth) < 0.0005f && Mathf.Abs(_sagVel) < 0.005f) { _sagDepth = 0f; _sagVel = 0f; }
+            for (int i = 0; i < _renderers.Length; i++)
+            {
+                var r = _renderers[i]; if (r == null) continue;
+                var e = _sagEnds[i];
+                float sy = Mathf.Max(1e-4f, r.transform.lossyScale.y);
+                r.GetPropertyBlock(_mpb); _mpb.SetVector(SagId, new Vector4(Mathf.Lerp(e.x, e.y, _sagS), e.x, e.y, _sagDepth / sy)); r.SetPropertyBlock(_mpb);
+            }
+            _sagShown = _sagDepth != 0f;
+            if (_pods == null) _pods = GetComponent<BridgePods>();
+            if (_pods != null) _pods.SetSag(_sagS, _sagDepth);
+            if (on && !pc.IsClimbing) pc.SinkModel(_sagDepth);   // the feet are where the dip is deepest
         }
 
         Transform _anchor, _tip;
@@ -181,6 +232,7 @@ namespace PlantGame.Plants
             }
             if (_squashT >= 0f) Squash();
             if (IsGrown && kind == PlantKind.Ladder) Bend();
+            if (IsGrown && kind == PlantKind.Bridge) Sag();
             if (!IsGrowing) return;
             _t += Time.deltaTime / Mathf.Max(0.01f, growSeconds);
             float k = Mathf.Clamp01(_t);

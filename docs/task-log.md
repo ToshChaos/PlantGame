@@ -2,6 +2,11 @@
 
 Long per-task notes live here (keep the boards and task files short). Newest first.
 
+## Bridge sag (2026-11-25)
+- From the plant look review: a vine bridge now gives under the player like a rope bridge. The shader (`SagOS`, all three passes) lowers everything on the bridge by a taut-rope profile: zero at the anchor and the tip, deepest under the feet, smoothstepped so both the dip and the ends are round. `PlantInstance.Sag` springs the depth (0.2 m mid-span, 4s(1-s) of that toward the ends; stiffness 90, damping 9, a 1.4 m/s kick on landing): it reaches the bottom in about 0.3 s, overshoots to 0.235 m, settles, and springs back with a 4 cm rebound when the player steps off. The player's model sinks with the deck (`SinkModel`) and the hanging pods ride it down (`BridgePods.SetSag`); colliders stay put.
+- "On the bridge" is a short downward ray on the walkable layers from the player's feet that hits one of the bridge's `COL_*` boxes, asked only when the player is grounded and within 2 m of the span (the player's own ground probe skips the Plant layer).
+- Checked in Level 1 play mode: Plant_Bridge_03 grown, the player dropped mid-span and walked off; per-frame trace of the depth and the model offset (they match), side renders at rest and loaded (`docs/shots/sag2_*.png`, local): the middle of the arc flattens, the feet stay on the deck, pod stems stay attached. Console clean. Not checked: a player build, a phone, Platform / Ladder plants (unchanged: they never set `_Sag`).
+
 ## Heart round trips (2026-11-25)
 - Random / code levels are Heart round trips about one in five (`WorldTheme.ResolveRoundTrip`, seeded; `SeedCode.GeneratorVersion` 4, golden seed 1101 re-recorded); every round trip ends at the Heart Tree (`ResolveGoal`, before the snow rule); the default goal stays the gate. Level 10 is a round trip too.
 - Placement: the Heart Tree's spot is fixed before the water and seed plants (`treeSpot` in `WorldGenerator`), within 6 m of view of the spawn on round trips; ponds keep `Isle.goalClear` (4.8 m + radius), `Spot` keeps goalClear + 1.2 m (+2.5 m for the tall bamboo), scenery trees the crown reach plus their canopy (below).

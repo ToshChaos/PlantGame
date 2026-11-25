@@ -18,7 +18,7 @@ namespace PlantGame.Plants
         static Material _green;
         static readonly Dictionary<Color, Material> _glow = new Dictionary<Color, Material>();
 
-        class Pod { public Transform pivot; public Renderer glow; public float at, shown = -1f, phase, period, size; public Quaternion rest; }
+        class Pod { public Transform pivot; public Renderer glow; public float at, shown = -1f, phase, period, size; public Quaternion rest; public Vector3 restPos; }
         readonly List<Pod> _pods = new List<Pod>();
         PlantInstance _plant; Color _colour; MaterialPropertyBlock _mpb; bool _pulse;
 
@@ -67,11 +67,25 @@ namespace PlantGame.Plants
                 foreach (var r in pivot.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 _pods.Add(new Pod
                 {
-                    pivot = pivot, glow = pod.GetComponent<Renderer>(), at = f, size = size, rest = pivot.localRotation,
+                    pivot = pivot, glow = pod.GetComponent<Renderer>(), at = f, size = size, rest = pivot.localRotation, restPos = pivot.localPosition,
                     phase = Scenery.Hash01(seed, 70 + i) * 6.28f, period = Mathf.Lerp(2.6f, 3.8f, Scenery.Hash01(seed, 80 + i)),
                 });
                 pivot.localScale = instantly ? Vector3.one : Vector3.zero;
                 if (instantly) _pods[_pods.Count - 1].shown = DropSeconds;
+            }
+        }
+
+        /// <summary>The bridge gives under the player (PlantInstance.Sag): each pod rides the deck down by the same rope profile as the
+        /// shader's SagOS (load at s0 along the span, depth in m; 0 puts them back).</summary>
+        public void SetSag(float s0, float depth)
+        {
+            s0 = Mathf.Clamp(s0, 0.03f, 0.97f);
+            foreach (var p in _pods)
+            {
+                if (p.pivot == null) continue;
+                float s = Mathf.Clamp01(p.at), f = s < s0 ? s / s0 : (1f - s) / (1f - s0);
+                var down = p.pivot.parent != null ? p.pivot.parent.InverseTransformVector(Vector3.down) : Vector3.down;
+                p.pivot.localPosition = p.restPos + down * (depth * f * f * (3f - 2f * f));
             }
         }
 
