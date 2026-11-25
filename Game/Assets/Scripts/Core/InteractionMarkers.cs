@@ -18,6 +18,7 @@ namespace PlantGame.Core
         public float size = 0.85f;
         [Tooltip("A pickup this much beyond reach shows its seed colour (thin) when the player faces it.")] public float earlyColourExtra = 2f;
         public float earlyColourAngle = 40f;
+        [Tooltip("Pickup diamonds float this much higher than use circles, clear of the hovering item.")] public float pickupLift = 0.5f;
         [Tooltip("A beanstalk / bridge circle in reach turns purple only while the player faces it within this angle.")] public float travelFacingAngle = 30f;
         public Color nearColor = new Color(1f, 0.85f, 0.2f, 0.95f);
         [System.NonSerialized] public Color readyColor = new Color(0.8f, 0.3f, 1f, 1f);   // purple: the focused, actionable pickup / usable
@@ -124,7 +125,7 @@ namespace PlantGame.Core
                 { var pc = wsrc.MarkerCentre(transform.position); b = new Bounds(new Vector3(pc.x, b.center.y, pc.z), new Vector3(1f, b.size.y, 1f)); }
                 bool focused = soilRing ? ready : ready && t.component == focus && now >= _blockReadyUntil;
                 // floating: a slow bob (out of step per target) so the markers catch the eye; the sprout ring floats higher: sprouts are tiny
-                Vector3 pos = b.center + Vector3.up * (Mathf.Min(b.extents.y, 0.6f) + 0.75f + Bob(b.center.x * 1.7f + b.center.z * 1.3f) + (waterRing ? 0.9f : 0f));
+                Vector3 pos = b.center + Vector3.up * (Mathf.Min(b.extents.y, 0.6f) + 0.75f + Bob(b.center.x * 1.7f + b.center.z * 1.3f) + (waterRing ? 0.9f : 0f) + (pickup ? pickupLift : 0f));
                 float scale = focused ? 1.25f : 1f;
                 bool water = t.interactable is WaterSource || t.interactable is WaterCollector;   // water points are blue
                 var near = water ? WaterNear : nearColor; var rdy = water ? WaterReady : readyColor;
