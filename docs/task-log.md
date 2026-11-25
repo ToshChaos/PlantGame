@@ -2,6 +2,11 @@
 
 Long per-task notes live here (keep the boards and task files short). Newest first.
 
+## Ragged growth front (2026-11-25)
+- The growth front was a flat slice through the plant (growth_t = R, mostly the distance along it). It now wanders by up to 0.07 of growth_t (about 1 m on a bridge, 0.8 m on a beanstalk, a few cm on a collector) from two octaves of object-space noise, so vines and stalks creep in with torn, glowing tips; the front glow follows the same edge. Shader only (`PlantGrow.shader`, `FrontT`), in the lit, shadow and depth passes alike.
+- The noise only reveals earlier: colliders follow plain growth (and lag it by 0.02), so the visible surface is never behind the collider the player stands on. Leaves and flowers are still revealed whole (their own unfurl / bloom); the sprout state and the grown plant are unchanged (amplitude ramps in from growth 0.08 to 0.12 and out from 0.92).
+- Checked in Level 1 play mode: bridge, beanstalk, mushroom patch and collector staged half-grown with the noise off and on side by side, plus close-ups of the bridge and beanstalk fronts; console clean. Seen: a few thin glowing slivers float just ahead of a beanstalk tip (tapered geometry revealed early), which reads as forming tissue. Not checked: a player build, a phone.
+
 ## Glyph veins (2026-11-25)
 - Ties the plants to the ruins' builders (gold runes on the stones, glowing glyphs on the explorer's cloak): the stalks and vines carry thin glowing cyan veins with small diamond glyph marks. Shader only (`PlantGrow.shader`, `GlyphMask` / `GlyphLight`); no rebake.
 - Pattern: an iso-line of 3D value noise in object space (width from screen derivatives, faded where it would alias) plus one diamond outline with a centre dot (octahedral distance) in about every other 0.45 m cell. Parts: beanstalk stalk (0), vines, tendrils and pods (.34); never the walking surface (.05-.17), the leaves, flowers or caps. Light: 0.22 at rest (barely visible in daylight), a pulse running root to tip every 7 s (each plant on its own beat), a bright flush in the 0.2 of growth behind the front while growing.

@@ -4,7 +4,9 @@
 // petal's root -> 1 at its tip, 0 on everything that must stay on its colliders), A = flower opening (1 = not a flower; below 1 = the
 // growth_t of the flower's centre, which UV0.xy + UV1.x hold in object space: bridges only). A leaf that unfurls keeps its root in the
 // same UVs and 1 + the root's growth_t in UV1.y (0 on everything else).
-//   * Geometry with growth_t >  _Growth is clipped away (hidden).
+//   * Geometry with growth_t >  _Growth is clipped away (hidden). The edge is ragged: it wanders by up to _FrontNoise of growth_t
+//     (object-space noise), so the plant creeps in like living tissue instead of being sliced by a plane (leaves and flowers keep a clean
+//     whole reveal; none at the sprout and over the last 8%, so a sprout and a grown plant look as before).
 //   * Within _TaperLength of the growth front the surface is pulled inward along its normals,
 //     so the growing tip scales in as a tapered point instead of a hard cut.
 //   * A thin glowing band marks the front while growing.
@@ -36,6 +38,8 @@ Shader "PlantGame/PlantGrow"
         _TaperLength ("Taper Length (growth_t)", Range(0.001, 0.5)) = 0.08
         _TaperAmount ("Taper Amount (m)", Range(0, 1)) = 0.15
         _FrontGlowWidth ("Front Glow Width (growth_t)", Range(0, 0.1)) = 0.02
+        _FrontNoise ("Ragged growth front (growth_t)", Range(0, 0.1)) = 0.035
+        _FrontNoiseScale ("Ragged growth front scale (per metre)", Range(0.5, 8)) = 2.5
         _FrontGlowStrength ("Front Glow Strength", Range(0, 4)) = 1.5
         _ShadeSoftness ("Toon Softness", Range(0.01, 0.5)) = 0.15
         _DetailStrength ("T49 surface detail strength (bark, veins, mottling)", Range(0, 2)) = 1
@@ -82,6 +86,8 @@ Shader "PlantGame/PlantGrow"
             float _TaperAmount;
             float _FrontGlowWidth;
             float _FrontGlowStrength;
+            float _FrontNoise;
+            float _FrontNoiseScale;
             float _ShadeSoftness;
             float _PartColors;
             float _DetailStrength;
@@ -230,11 +236,12 @@ Shader "PlantGame/PlantGrow"
         }
 
         // Everything the vertex stage does to a plant vertex, shared by the three passes. A flower (A < 1) is revealed by its centre's
-        // growth_t and a leaf (UV1.y > 0.5) by its root's, so each appears whole (a bud), and both skip the taper.
-        void PlantVertex(float3 positionOS, float3 normalOS, float4 col, float2 uv0, float2 uv1, out float3 posOS, out float growthT)
+        // growth_t and a leaf (UV1.y > 0.5) by its root's, so each appears whole (a bud), and both skip the taper and the ragged front (whole = 1).
+        void PlantVertex(float3 positionOS, float3 normalOS, float4 col, float2 uv0, float2 uv1, out float3 posOS, out float growthT, out float whole)
         {
             float flower = col.a < 0.995 ? 1.0 : 0.0;
             float leaf = (uv1.y > 0.5 && flower < 0.5) ? 1.0 : 0.0;
+            whole = max(flower, leaf);
             growthT = flower > 0.5 ? col.a : leaf > 0.5 ? uv1.y - 1.0 : col.r;
             float3 p = positionOS;
             if (flower > 0.5) p = BloomOS(p, float3(uv0.x, uv0.y, uv1.x), FlowerOpen(col.a));
@@ -275,6 +282,18 @@ Shader "PlantGame/PlantGrow"
             float inProgress = step(0.0001, _Growth) * step(_Growth, 0.9999);
             float flush = inProgress * (1.0 - smoothstep(0.0, 0.2, _Growth - g));
             return 0.22 + 1.3 * pulse + 1.6 * flush;
+        }
+
+        // The growth_t the front tests against: the vertex's own, pulled earlier by 0 to 2 x _FrontNoise (two octaves of object-space
+        // noise at the rest position), so the reveal edge is ragged. Only earlier, never later: the colliders follow the plain growth_t,
+        // so a surface never shows up after the collider under it. Leaves and flowers (whole) stay clean; the raggedness fades in after
+        // the sprout (growth 0.08) and out over the last 8%. All three passes clip with it, so shadows and depth match the lit surface.
+        float FrontT(float growthT, float3 restOS, float whole)
+        {
+            float amp = _FrontNoise * (1.0 - whole) * smoothstep(0.08, 0.12, _Growth) * (1.0 - smoothstep(0.92, 1.0, _Growth));
+            float3 p = restOS * _FrontNoiseScale;
+            float n = VNoise(p) * 0.65 + VNoise(p * 2.7 + 5.3) * 0.35;
+            return growthT - saturate(n * 1.3 - 0.15) * 2.0 * amp;
         }
 
         // Returns > 0 when the fragment must be discarded.
@@ -320,13 +339,14 @@ Shader "PlantGame/PlantGrow"
                 float  fogFactor  : TEXCOORD3;
                 float  part       : TEXCOORD4;
                 float3 positionOS : TEXCOORD5;
+                float  whole      : TEXCOORD6;   // leaf or flower: no ragged front
             };
 
             Varyings vert(Attributes IN)
             {
                 Varyings OUT;
-                float growthT; float3 posOS;
-                PlantVertex(IN.positionOS.xyz, IN.normalOS, IN.color, IN.uv0, IN.uv1, posOS, growthT);
+                float growthT, whole; float3 posOS;
+                PlantVertex(IN.positionOS.xyz, IN.normalOS, IN.color, IN.uv0, IN.uv1, posOS, growthT, whole);
                 VertexPositionInputs vp = GetVertexPositionInputs(posOS);
                 VertexNormalInputs vn = GetVertexNormalInputs(IN.normalOS);
                 OUT.positionCS = vp.positionCS;
@@ -335,13 +355,15 @@ Shader "PlantGame/PlantGrow"
                 OUT.growthT = growthT;
                 OUT.part = IN.color.g;
                 OUT.positionOS = IN.positionOS.xyz;
+                OUT.whole = whole;
                 OUT.fogFactor = ComputeFogFactor(vp.positionCS.z);
                 return OUT;
             }
 
             half4 frag(Varyings IN) : SV_Target
             {
-                clip(-GrowClip(IN.growthT));
+                float frontT = FrontT(IN.growthT, IN.positionOS, IN.whole);
+                clip(-GrowClip(frontT));
 
                 float3 N = normalize(IN.normalWS);
                 float3 V = normalize(GetWorldSpaceViewDir(IN.positionWS));
@@ -399,7 +421,7 @@ Shader "PlantGame/PlantGrow"
 
                 // Glowing growth front (only while growing).
                 float inProgress = step(0.0001, _Growth) * step(_Growth, 0.9999);
-                float front = saturate(1.0 - (_Growth - IN.growthT) / max(_FrontGlowWidth, 0.0001));
+                float front = saturate(1.0 - (_Growth - frontT) / max(_FrontGlowWidth, 0.0001));   // follows the ragged edge
                 color += _RimColor.rgb * front * _FrontGlowStrength * inProgress;
 
                 color = MixFog(color, IN.fogFactor);
@@ -429,13 +451,13 @@ Shader "PlantGame/PlantGrow"
             float3 _LightPosition;
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; float2 uv0 : TEXCOORD0; float2 uv1 : TEXCOORD1; };
-            struct Varyings { float4 positionCS : SV_POSITION; float growthT : TEXCOORD0; };
+            struct Varyings { float4 positionCS : SV_POSITION; float growthT : TEXCOORD0; float4 rest : TEXCOORD1; };   // rest: object-space position, whole
 
             Varyings vert(Attributes IN)
             {
                 Varyings OUT;
-                float growthT; float3 posOS;
-                PlantVertex(IN.positionOS.xyz, IN.normalOS, IN.color, IN.uv0, IN.uv1, posOS, growthT);
+                float growthT, whole; float3 posOS;
+                PlantVertex(IN.positionOS.xyz, IN.normalOS, IN.color, IN.uv0, IN.uv1, posOS, growthT, whole);
                 float3 positionWS = TransformObjectToWorld(posOS);
                 float3 normalWS = TransformObjectToWorldNormal(IN.normalOS);
             #if _CASTING_PUNCTUAL_LIGHT_SHADOW
@@ -451,12 +473,13 @@ Shader "PlantGame/PlantGrow"
             #endif
                 OUT.positionCS = positionCS;
                 OUT.growthT = growthT;
+                OUT.rest = float4(IN.positionOS.xyz, whole);
                 return OUT;
             }
 
             half4 frag(Varyings IN) : SV_Target
             {
-                clip(-GrowClip(IN.growthT));
+                clip(-GrowClip(FrontT(IN.growthT, IN.rest.xyz, IN.rest.w)));
                 return 0;
             }
             ENDHLSL
@@ -476,21 +499,22 @@ Shader "PlantGame/PlantGrow"
             #pragma fragment frag
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; float2 uv0 : TEXCOORD0; float2 uv1 : TEXCOORD1; };
-            struct Varyings { float4 positionCS : SV_POSITION; float growthT : TEXCOORD0; };
+            struct Varyings { float4 positionCS : SV_POSITION; float growthT : TEXCOORD0; float4 rest : TEXCOORD1; };   // rest: object-space position, whole
 
             Varyings vert(Attributes IN)
             {
                 Varyings OUT;
-                float growthT; float3 posOS;
-                PlantVertex(IN.positionOS.xyz, IN.normalOS, IN.color, IN.uv0, IN.uv1, posOS, growthT);
+                float growthT, whole; float3 posOS;
+                PlantVertex(IN.positionOS.xyz, IN.normalOS, IN.color, IN.uv0, IN.uv1, posOS, growthT, whole);
                 OUT.positionCS = TransformObjectToHClip(posOS);
                 OUT.growthT = growthT;
+                OUT.rest = float4(IN.positionOS.xyz, whole);
                 return OUT;
             }
 
             half4 frag(Varyings IN) : SV_Target
             {
-                clip(-GrowClip(IN.growthT));
+                clip(-GrowClip(FrontT(IN.growthT, IN.rest.xyz, IN.rest.w)));
                 return 0;
             }
             ENDHLSL

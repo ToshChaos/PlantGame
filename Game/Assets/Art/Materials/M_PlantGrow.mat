@@ -42,6 +42,8 @@ Material:
     - _DetailStrength: 1
     - _FrontGlowStrength: 1.5
     - _FrontGlowWidth: 0.02
+    - _FrontNoise: 0.035
+    - _FrontNoiseScale: 2.5
     - _GillGlow: 0
     - _GlowPulse: 0.7
     - _GlyphGlow: 0.8
