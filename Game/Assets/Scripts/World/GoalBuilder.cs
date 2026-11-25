@@ -15,6 +15,8 @@ namespace PlantGame.World
         static Material _portalMat, _emberMat;
 
         /// <summary>World radius of a goal's base (pedestal, plinth, arch steps, benches): WorldGenerator flattens the terrain under it.</summary>
+        /// <summary>How far the Heart Tree's woken crown reaches from its trunk (measured 4.0-4.33 m over many builds): scenery trees keep their canopies outside it.</summary>
+        public const float HeartCrownReach = 4.4f;
         public static float Footprint(GoalKind kind) => kind == GoalKind.Fruit ? 1.95f : kind == GoalKind.Gate ? 3.2f : kind == GoalKind.Fire ? 3.0f : kind == GoalKind.HeartTree ? 3.3f : 1.45f;
 
         public static GoalFlag Build(Transform parent, Vector3 pos, GoalKind kind)
@@ -343,7 +345,7 @@ namespace PlantGame.World
                 }
                 var tipA = a0 + 0.32f * top;
                 var outDir = new Vector3(Mathf.Cos(tipA), 0f, Mathf.Sin(tipA));
-                float reach = 2.3f + 0.6f * (float)rnd.NextDouble(), rise = 1.7f + 0.6f * (float)rnd.NextDouble();
+                float reach = 1.8f + 0.5f * (float)rnd.NextDouble(), rise = 1.5f + 0.5f * (float)rnd.NextDouble();   // user request: a smaller crown (was 2.3-2.9 out, 1.7-2.3 up)
                 var b0 = pts[pts.Count - 1];
                 var branch = new List<Vector3>();
                 for (int i = 1; i <= 8; i++)   // the strand goes on as a branch: out and up, the tip curling over
@@ -357,7 +359,7 @@ namespace PlantGame.World
                 // a fork half-way along the branch
                 var f0 = branch[3]; var fDir = (outDir + new Vector3(-outDir.z, 0, outDir.x) * (j % 2 == 0 ? 1.1f : -1.1f)).normalized;
                 var fork = new List<Vector3> { f0 };
-                for (int i = 1; i <= 5; i++) { float s = i / 5f; fork.Add(f0 + fDir * (1.4f * s) + Vector3.up * (0.9f * Mathf.Sin(s * 1.7f))); }
+                for (int i = 1; i <= 5; i++) { float s = i / 5f; fork.Add(f0 + fDir * (1.1f * s) + Vector3.up * (0.75f * Mathf.Sin(s * 1.7f))); }
                 Obj("Fork" + j, Tint(ShapeMeshes.Tube(fork, q => Mathf.Lerp(0.1f, 0.03f, q), 6)), bark, Vector3.zero, Vector3.zero, Vector3.one);
                 tips.Add(branch[branch.Count - 1]); tips.Add(fork[fork.Count - 1]); tips.Add(branch[5]);
                 // dormant: two pale leaves at each branch tip
@@ -375,7 +377,7 @@ namespace PlantGame.World
             // what wakes: a warm light in the chamber, motes drifting up through the crown
             var lg = new GameObject("HeartLight"); lg.transform.SetParent(awake.transform, false); lg.transform.localPosition = new Vector3(0, chamberY, 0);
             var l = lg.AddComponent<Light>(); l.type = LightType.Point; l.color = new Color(1f, 0.55f, 0.6f); l.range = 9f; l.intensity = 2.2f;
-            Motes.Ambient("CrownMotes", awake.transform, root.position + Vector3.up * 5.2f, new Vector3(5.5f, 2.5f, 5.5f), new Color(0.49f, 0.95f, 0.9f, 1f), new Color(1f, 1f, 1f, 1f), 0.09f, 4f, 0.25f, 9f, 40);
+            Motes.Ambient("CrownMotes", awake.transform, root.position + Vector3.up * 5f, new Vector3(4.5f, 2.2f, 4.5f), new Color(0.49f, 0.95f, 0.9f, 1f), new Color(1f, 1f, 1f, 1f), 0.09f, 4f, 0.25f, 9f, 40);
             awake.SetActive(false);
             // the crown that grows on waking: leaf clusters round every tip, blossoms on them, glowing pods hanging from the branches
             // crown clusters use the plants' shader as well: G = .67 (light leaf green) or 1 (white blossom), B = sway (the tops move most)
@@ -386,7 +388,7 @@ namespace PlantGame.World
                 for (int i = 0; i < v.Length; i++) c[i] = new Color(1f, part, Mathf.Clamp01(0.4f + v[i].y / ry * 0.6f), 1f);
                 m.colors = c; return m;
             }
-            var leafLobe = Cluster(0.7f, 0.5f, 0.67f); var leafLobeS = Cluster(0.45f, 0.34f, 0.67f); var whiteLobe = Cluster(0.5f, 0.38f, 1f);
+            var leafLobe = Cluster(0.6f, 0.44f, 0.67f); var leafLobeS = Cluster(0.4f, 0.3f, 0.67f); var whiteLobe = Cluster(0.44f, 0.34f, 1f);
             var pod = ShapeMeshes.Ellipsoid(0.11f, 0.17f, 10, 7);
             for (int i = 0; i < tips.Count; i++)
             {

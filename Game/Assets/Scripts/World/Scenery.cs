@@ -68,11 +68,12 @@ namespace PlantGame.World
         /// <summary>
         /// Decorates one island of radius R: ruins and trees / bushes / flowers on the outer part, clear of the lanes (outgoing plant
         /// corridors, the spawn side) and of the `keep` points (x, z, tree clearance, ruin clearance): seeds, water, soils, spawn.
+        /// `wideKeep` (x, z, crown reach; the Heart Tree): trees stay its reach + their canopy away (normal 4.8 m, big and huge 0.8 x their 8 / 10 m spacing).
         /// </summary>
         /// <summary>Island index that gets one huge tree (set by the generator from the level plan, -1 for none).</summary>
         public static int HugeTreeIsland = -1;
 
-        public static void Decorate(Transform isle, Vector3 centre, float R, System.Func<float, float> edge, int index, bool first, bool goal, List<Vector4> keep, List<Lane> lanes, float vegetation = 1f, int boulders = 0, bool water = false)
+        public static void Decorate(Transform isle, Vector3 centre, float R, System.Func<float, float> edge, int index, bool first, bool goal, List<Vector4> keep, List<Lane> lanes, float vegetation = 1f, int boulders = 0, bool water = false, Vector3 wideKeep = default)
         {
             EnsureMaterials();
             var rnd = new System.Random(index * 977 + 31);
@@ -89,6 +90,7 @@ namespace PlantGame.World
                     if (along > -clear && along < l.length + clear && perp < l.halfWidth + clear * 0.5f) return false;
                 }
                 foreach (var k in keep) if (Vector2.Distance(p, new Vector2(k.x, k.y)) < (ruin ? k.w : k.z)) return false;
+                if (wideKeep.z > 0f && !ruin && clear >= 4.5f && Vector2.Distance(p, new Vector2(wideKeep.x, wideKeep.y)) < wideKeep.z + (clear < 6f ? 4.8f : clear * 0.8f)) return false;   // trees (spacing 4.5 / 8 / 10 m; canopies up to 4.7 m (pines), 6 and 7.5 m) stay out of the Heart Tree's crown
                 foreach (var q in placed) if (Vector2.Distance(p, new Vector2(q.x, q.y)) < q.z + clear * 0.5f) return false;
                 return true;
             }

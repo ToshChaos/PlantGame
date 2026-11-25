@@ -93,14 +93,14 @@ namespace PlantGame.World
                     var dir = LevelLayout.Dir(heads[k]); var L = links[k];
                     MakeSoil(I, L, I.centre + dir * lay.soilFwds[k], dir, "Soil_" + L.kind + "_" + k, terrain, lay.reaches[k], lay.rises[k]);
                 }
-                // the Heart Tree is wide (roots to 2.7 m, crown about 4.5 m): its spot is fixed before the water and the seed plants, which
-                // keep clear of it (ponds: Isle.goalClear + their radius; Spot: goalClear + 1.2 m, 2.5 m for the tall bamboo; scenery trees: the 7.5 m keep)
+                // the Heart Tree is wide (roots to 2.7 m, crown to HeartCrownReach 4.4 m): its spot is fixed before the water and the seed plants, which
+                // keep clear of it (ponds: Isle.goalClear + their radius; Spot: goalClear + 1.2 m, 2.5 m for the tall bamboo; scenery trees: crown + their canopy, Scenery.Decorate wideKeep)
                 Vector3 treeSpot = I.centre;
                 if (WorldTheme.ResolveGoal(config) == GoalKind.HeartTree && i == (plan.roundTrip ? 0 : goalIsle))
                 {
-                    if (plan.roundTrip) treeSpot = Spot(I, rnd, 0.3f, 0.7f, 6.5f, spawn.transform.position, 6f);   // round trip: on the start island, in view of the spawn (the seed plants want the far side)
+                    if (plan.roundTrip) treeSpot = Spot(I, rnd, 0.3f, 0.7f, 6.5f, spawn.transform.position, 6f, 1.2f, GoalBuilder.Footprint(GoalKind.HeartTree));   // round trip: on the start island, in view of the spawn (the seed plants want the far side)
                     I.goalClear = new Vector3(treeSpot.x, treeSpot.z, GoalBuilder.Footprint(GoalKind.HeartTree) + 1.5f);
-                    I.keep.Add(new Vector4(treeSpot.x, treeSpot.z, 7.5f, 8f));
+                    I.keep.Add(new Vector4(treeSpot.x, treeSpot.z, 7.5f, 8f));   // bushes, flowers, soils; scenery trees keep out of the crown by their size (Scenery.Decorate wideKeep)
                 }
                 // water: only on some islands (the first always has it): a pond or a winding stream, away from the lanes
                 if (!collectorOnly && (plan.waterIslands.Contains(i) || (showcaseWater && i == 1))) WaterFeature(I, rnd, showcaseWater && i == 1, Theme == LevelTheme.Fog);
@@ -228,7 +228,7 @@ namespace PlantGame.World
                 foreach (var h in I.outHeadings) { var d = LevelLayout.Dir(h); lanes.Add(new Scenery.Lane { origin = new Vector2(I.centre.x, I.centre.z), dir = new Vector2(d.x, d.z), length = I.Edge(h), halfWidth = 3.4f }); }
                 var e = LevelLayout.Dir(I.entryAngle);
                 lanes.Add(new Scenery.Lane { origin = new Vector2(I.centre.x, I.centre.z), dir = new Vector2(e.x, e.z), length = I.Edge(I.entryAngle) * 0.95f, halfWidth = 3.6f });
-                Scenery.Decorate(I.go.transform, I.centre, I.radius, a => I.shape.Edge(a), i, i == 0, i == goalIsle, I.keep, lanes, summitSnow && i == goalIsle ? 0.45f : Ground.Vegetation(grounds[i]), Ground.Boulders(grounds[i]), !collectorOnly && (plan.waterIslands.Contains(i) || (showcaseWater && i == 1)));
+                Scenery.Decorate(I.go.transform, I.centre, I.radius, a => I.shape.Edge(a), i, i == 0, i == goalIsle, I.keep, lanes, summitSnow && i == goalIsle ? 0.45f : Ground.Vegetation(grounds[i]), Ground.Boulders(grounds[i]), !collectorOnly && (plan.waterIslands.Contains(i) || (showcaseWater && i == 1)), I.goalClear.z > 0f ? new Vector3(I.goalClear.x, I.goalClear.y, GoalBuilder.HeartCrownReach) : default);
                 // some bare islands crumble at the rim, shedding small rocks (own random)
                 if (grounds[i] != GroundKind.Grass)
                 {
@@ -386,9 +386,9 @@ namespace PlantGame.World
         }
 
         /// <summary>A random free spot on an island between rMin..rMax of its radius, clear of lanes and earlier spots.</summary>
-        static Vector3 Spot(Isle I, System.Random rnd, float rMin, float rMax, float clear, Vector3? farFrom = null, float farDist = 0f, float goalPad = 1.2f)
+        static Vector3 Spot(Isle I, System.Random rnd, float rMin, float rMax, float clear, Vector3? farFrom = null, float farDist = 0f, float goalPad = 1.2f, float rimPad = 0f)
         {
-            Vector3 best = I.centre; float bestScore = -1f;
+            Vector3 best = I.centre; float bestScore = -1f; bool bestOffGoal = false;
             for (int t = 0; t < 60; t++)
             {
                 float a = (float)(rnd.NextDouble() * Mathf.PI * 2), r = I.shape.Edge(a) * (rMin + (float)rnd.NextDouble() * (rMax - rMin));
@@ -402,9 +402,21 @@ namespace PlantGame.World
                     if (along > -2f) score = Mathf.Min(score, perp + 2f);
                 }
                 if (farFrom.HasValue && farDist > 0f) score = Mathf.Min(score, clear * Vector2.Distance(new Vector2(p.x, p.z), new Vector2(farFrom.Value.x, farFrom.Value.z)) / farDist);   // >= clear only when far enough
-                if (I.goalClear.z > 0f) score = Mathf.Min(score, clear * Vector2.Distance(new Vector2(p.x, p.z), new Vector2(I.goalClear.x, I.goalClear.y)) / (I.goalClear.z + goalPad));   // seed plants and pond fallbacks stay off the Heart Tree's roots (patches up to 2.7 m wide: pad 1.2) and out of its crown (tall ones: pad 2.5)
+                bool offGoal = true;
+                if (I.goalClear.z > 0f)   // seed plants and pond fallbacks stay off the Heart Tree's roots (patches up to 2.7 m wide: pad 1.2) and out of its crown (tall ones: pad 2.5)
+                {
+                    float g = clear * Vector2.Distance(new Vector2(p.x, p.z), new Vector2(I.goalClear.x, I.goalClear.y)) / (I.goalClear.z + goalPad);
+                    score = Mathf.Min(score, g); offGoal = g >= clear;
+                }
+                if (rimPad > 0f)   // a disc of rimPad round the spot stays inside 0.84 of the edge: the terrain's shoulder curves down from 0.86 of the rim
+                    for (int k = 0; k < 8; k++)
+                    {
+                        var q = p + new Vector3(Mathf.Cos(k * 0.785f), 0, Mathf.Sin(k * 0.785f)) * rimPad - I.centre;
+                        float u = new Vector2(q.x, q.z).magnitude / (0.84f * I.shape.Edge(Mathf.Atan2(q.z, q.x)));
+                        if (u > 1f) score = Mathf.Min(score, clear / u - 0.01f);
+                    }
                 if (score >= clear) { I.keep.Add(new Vector4(p.x, p.z, 3.5f, 7f)); return p; }
-                if (score > bestScore) { bestScore = score; best = p; }
+                if ((offGoal && !bestOffGoal) || (offGoal == bestOffGoal && score > bestScore)) { bestScore = score; best = p; bestOffGoal = offGoal; }   // no spot clears everything: the Heart Tree's room comes first
             }
             I.keep.Add(new Vector4(best.x, best.z, 3.5f, 7f));
             return best;
