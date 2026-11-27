@@ -72,6 +72,7 @@ namespace PlantGame.World
             var mr = b.AddComponent<MeshRenderer>(); mr.sharedMaterial = blade; mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             Arm(root.transform, leftHand, leftEnd, new Vector3(-0.95f, 1.9f, 0.1f), 0.075f, stem);    // the leaf's stem, thicker
             Arm(root.transform, rightHand, rightEnd, new Vector3(0.95f, 1.9f, 0.1f), 0.05f, stem);    // a thinner vine from the tip
+            root.AddComponent<Core.FadeWhenBlocking>().alpha = 0.3f;   // see-through while it hangs between the chase camera and the way ahead
             return root;
         }
 

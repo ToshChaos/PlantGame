@@ -8,18 +8,24 @@ namespace PlantGame.Player
     /// Scenery (trees, ruins, rocks, shrubs, props) standing between the camera and the player fades to see-through. Candidates are the renderers under
     /// the islands' "Scenery" roots (collected when a world appears); a bounds test against the camera-to-head segment runs ten times a second and each
     /// hit renderer swaps to a transparent clone of its materials, fading its alpha in and out smoothly. Materials without a URP surface switch stay solid.
+    /// Groups marked with Core.FadeWhenBlocking (the held glide leaf, the seed patches) fade too, wherever they are, all their renderers together: each
+    /// renderer's oriented local bounds are tested against the camera-to-head segment and a few rays through the middle and upper middle of the view,
+    /// up to 2 m past the player.
     /// </summary>
     public class CameraOcclusionFade : MonoBehaviour
     {
         public Transform target;                  // the player's head / chest
         public float fadedAlpha = 0.22f, fadeSpeed = 6f, checkInterval = 0.1f, margin = 0.4f, maxBoundsSize = 22f;
 
-        class State { public Material[] original; public Material[] clones; public float alpha = 1f, applied = -1f; public bool wanted; }
+        class State { public Material[] original; public Material[] clones; public float alpha = 1f, applied = -1f, faded; public bool wanted; }
         readonly Dictionary<Renderer, State> _active = new Dictionary<Renderer, State>();
         static readonly Dictionary<Material, Material> Clones = new Dictionary<Material, Material>();
         readonly List<Renderer> _candidates = new List<Renderer>();
         readonly List<Renderer> _drop = new List<Renderer>();
         float _next, _nextRefresh;
+        Camera _cam;
+        readonly List<(Ray, float)> _rays = new List<(Ray, float)>();
+        static readonly Vector2[] ViewPoints = { new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.62f), new Vector2(0.5f, 0.76f), new Vector2(0.36f, 0.62f), new Vector2(0.64f, 0.62f) };
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor"), Color_ = Shader.PropertyToID("_Color"), Surface = Shader.PropertyToID("_Surface"), Cutoff = Shader.PropertyToID("_Cutoff");
 
         void OnEnable() { GameEvents.WorldGenerated += OnWorld; }
@@ -67,7 +73,25 @@ namespace PlantGame.Player
                         bool playerOutside = !rb.Contains(to);   // the segment then crosses the whole box (a thick trunk whose middle is level with the player still blocks the view)
                         if (!camInside && (!b.IntersectRay(ray, out float d) || d > len - 0.3f || (centreAlong > len - 0.2f && !playerOutside))) { if (_active.TryGetValue(r, out var st0)) st0.wanted = false; continue; }
                         if (!_active.TryGetValue(r, out var st)) { st = Begin(r); if (st == null) continue; _active[r] = st; }
-                        st.wanted = true;
+                        st.wanted = true; st.faded = fadedAlpha;
+                    }
+                    if (FadeWhenBlocking.All.Count > 0)
+                    {
+                        if (_cam == null) _cam = GetComponent<Camera>();
+                        _rays.Clear(); _rays.Add((ray, len));
+                        if (_cam != null) foreach (var p in ViewPoints) _rays.Add((_cam.ViewportPointToRay(p), len + 2f));
+                        foreach (var f in FadeWhenBlocking.All)
+                        {
+                            var group = f.Renderers; bool hit = false;
+                            foreach (var r in group) if (r != null && r.enabled && BlocksView(r)) { hit = true; break; }
+                            if (!hit) continue;
+                            foreach (var r in group)
+                            {
+                                if (r == null || !r.enabled) continue;
+                                if (!_active.TryGetValue(r, out var st)) { st = Begin(r); if (st == null) continue; _active[r] = st; }
+                                st.wanted = true; st.faded = f.alpha;
+                            }
+                        }
                     }
                 }
             }
@@ -76,7 +100,7 @@ namespace PlantGame.Player
             {
                 var st = kv.Value; var r = kv.Key;
                 if (r == null) { Release(st); _drop.Add(r); continue; }
-                st.alpha = Mathf.MoveTowards(st.alpha, st.wanted ? fadedAlpha : 1f, fadeSpeed * Time.deltaTime);
+                st.alpha = Mathf.MoveTowards(st.alpha, st.wanted ? st.faded : 1f, fadeSpeed * Time.deltaTime);
                 if (st.alpha != st.applied)   // a fully faded renderer keeps its alpha: nothing to write until it changes
                 {
                     st.applied = st.alpha;
@@ -85,6 +109,25 @@ namespace PlantGame.Player
                 if (!st.wanted && st.alpha >= 0.999f) { r.sharedMaterials = st.original; Release(st); _drop.Add(r); }
             }
             foreach (var r in _drop) _active.Remove(r);
+        }
+
+        /// <summary>The renderer covers the player or the view ahead (the middle and upper middle of the screen), no further than 2 m past the player.</summary>
+        bool BlocksView(Renderer r)
+        {
+            foreach (var (ray, max) in _rays) if (HitsLocal(r, ray, max)) return true;
+            return false;
+        }
+
+        /// <summary>Ray against the renderer's oriented local bounds (a tilted leaf blade is a thin slab, far tighter than its world box).</summary>
+        static bool HitsLocal(Renderer r, Ray ray, float maxDist)
+        {
+            var m = r.transform.worldToLocalMatrix;
+            var d = m.MultiplyVector(ray.direction); float s = d.magnitude;
+            if (s < 1e-6f) return false;
+            var b = r.localBounds; b.Expand(0.15f * s);
+            var o = m.MultiplyPoint3x4(ray.origin);
+            if (b.Contains(o)) return true;
+            return b.IntersectRay(new Ray(o, d / s), out float t) && t / s <= maxDist;   // local distance back to metres
         }
 
         State Begin(Renderer r)

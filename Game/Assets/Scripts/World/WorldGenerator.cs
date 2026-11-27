@@ -441,6 +441,8 @@ namespace PlantGame.World
                 return g;
             }
             var rnd = new System.Random(index * 31 + 5);
+            // tall patches turn see-through as one piece when they stand between the camera and the player or the view ahead
+            if (item.id == "parachute_leaf" || item.id == "vine_seed" || item.id == "beanstalk_seed") root.AddComponent<FadeWhenBlocking>();
             Mesh fruitMesh = SeedMeshes.For(item.id) != null ? item.worldPrefab.GetComponentInChildren<MeshFilter>()?.sharedMesh : null;   // the seed's own shape
             if (fruitMesh != null && QualityTier.Lite) fruitMesh = SeedMeshes.Lite(item.id);   // T63: decoration only, the pickups keep the full mesh
             if (tree && item.id == "vine_seed")
