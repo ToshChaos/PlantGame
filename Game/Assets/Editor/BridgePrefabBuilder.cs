@@ -59,6 +59,7 @@ namespace PlantGame.Editor
             if (m == null) { m = new Material(MaterialBuilder.Load("M_PlantGrow")) { name = "M_BridgeGrow" }; AssetDatabase.CreateAsset(m, path); }
             m.SetColor("_CapColor", Palette.MushroomCap);   // mushroom platforms share this material
             m.SetFloat("_GillGlow", 0.3f);
+            m.SetFloat("_StemFibre", 1f);   // the mushroom platform's stems, warts and mycelium (part 1): fibres, not bark
             m.SetColor("_FlowerColor", Palette.FlowerYellow);
             m.SetFloat("_PartColors", 1f);
             m.EnableKeyword("_PARTCOLORS_ON");

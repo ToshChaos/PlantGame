@@ -60,6 +60,7 @@ Shader "PlantGame/PlantGrow"
         _GlyphScale ("Glyph veins: cells per metre", Range(0.5, 6)) = 2.2
         [ToggleUI] _GlyphLeaves ("Glyph veins on leaves, heart and basin too (part ids .5-.72, .88-.97)", Float) = 0
         _GillGlow ("Glow under mushroom caps (rim colour, part ids .88-.97)", Range(0, 2)) = 0
+        [ToggleUI] _StemFibre ("Mushroom stems (part id 1): fine fibres along the stem instead of the bark map", Float) = 0
         [HideInInspector] _Bend ("Stalk bend: tip offset x, z (object space, m), stalk height (z); set per plant by PlantInstance", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Squash ("Cap squash: object-space point (xyz), depth in m (w); set per plant by PlantInstance", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Sag ("Bridge sag: load z, anchor z, tip z (object space), depth in m (w); set per plant by PlantInstance", Vector) = (0, 0, 0, 0)
@@ -106,6 +107,7 @@ Shader "PlantGame/PlantGrow"
             float _GlyphScale;
             float _GlyphLeaves;
             float _GillGlow;
+            float _StemFibre;
             float4 _Squash;
             float4 _Bend;
             float4 _Sag;
@@ -154,6 +156,16 @@ Shader "PlantGame/PlantGrow"
                 else if (part > 0.5 && part < 0.72) t = TriTex(TEXTURE2D_ARGS(_LeafTex, sampler_LeafTex), posOS, normalWS);
                 else t = TriTex(TEXTURE2D_ARGS(_BarkTex, sampler_BarkTex), posOS, normalWS);
                 d *= lerp(1.0, t * 1.15, _TexStrength);
+                if (part > 0.9975 && _StemFibre > 0.5)
+                {
+                    // mushroom stems, warts and mycelium: smooth white flesh with fine fibres running along the stem (the surface's most upward
+                    // tangent), no bark cracks
+                    float3 up = float3(0, 1, 0) - normalWS * normalWS.y;
+                    float3 ax = dot(up, up) > 1e-3 ? normalize(up) : float3(1, 0, 0);
+                    float3 q = (posOS - ax * dot(posOS, ax) * 0.92) * 26.0;
+                    float fib = VNoise(q) * 0.65 + VNoise(q * 2.3 + 7.0) * 0.35;
+                    d = 0.8 + 0.24 * fib + 0.08 * (mid - 0.5);
+                }
             }
             return lerp(1.0, d, saturate(_DetailStrength));
         }
@@ -408,6 +420,15 @@ Shader "PlantGame/PlantGrow"
                     float3 mist = float3(0.749, 0.851, 0.933);   // T40: flower inner petals, mist blue
                     float3 glow = _RimColor.rgb * 1.15;           // T40: glowing flower centre
                     albedo = IN.part > 0.9975 ? blossom : IN.part > 0.99 ? glow : IN.part > 0.98 ? blossom : IN.part > 0.97 ? mist : IN.part > 0.88 ? _CapColor.rgb : IN.part > 0.72 ? _FlowerColor.rgb : IN.part > 0.5 ? leaf : IN.part > 0.17 ? vine : IN.part > 0.05 ? walk : deck;
+                    // cap shading from the part id: .92 is the plain cap colour (the collector's basin), below it deeper and richer (a cap's
+                    // middle, buttons), above it paler toward cream (the margin); a dead zone round .92 absorbs 8-bit vertex colour rounding
+                    if (IN.part > 0.9975 && _StemFibre > 0.5) albedo *= float3(0.93, 0.88, 0.79);   // mushroom flesh: cream, not snow white (white blows out in sunlight)
+                    if (IN.part > 0.88 && IN.part < 0.97)
+                    {
+                        float k = clamp((IN.part - 0.92) / 0.025, -1.0, 1.0);
+                        k = sign(k) * saturate((abs(k) - 0.2) / 0.8);
+                        albedo = k < 0.0 ? pow(saturate(_CapColor.rgb), 1.0 - 0.7 * k) * (1.0 + 0.1 * k) : lerp(_CapColor.rgb, float3(1.0, 0.9, 0.78), 0.55 * k);
+                    }
                 }
 
                 albedo *= SurfaceDetail(IN.positionOS, IN.part, _PartColors, N);

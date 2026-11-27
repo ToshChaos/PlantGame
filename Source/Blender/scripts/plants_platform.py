@@ -1,4 +1,4 @@
-"""T08: Geometry Nodes shelf-fungus platform plant (GN_Plant_Platform) + variant baking + jump check.
+"""T08: mushroom-patch platform plant: Geometry Nodes layout (GN_Plant_Platform), bake-time patch mesh, variant baking, jump check.
 
 In Blender (via MCP execute_blender_code):
     S = '/Users/anton.podkletnov/Projects/PlantGame/Source/Blender/scripts/'
@@ -6,15 +6,20 @@ In Blender (via MCP execute_blender_code):
     exec(open(S + 'plants_platform.py').read())
     build_all()            # node group, 6 baked variants Plant_Platform_01..06, jump check, saves plants.blend
 
-The plant grows along Blender +Z (= Unity +Y) as a mushroom patch: N convex caps (apex at the pad height, rim DOME lower) spiral outward and upward,
-pad k at height (k+1)/N * Rise, angle start + k*Twist (+ wobble), radius Reach * (0.25 + 0.75 k/(N-1)). There is no central stem: every cap has
-its own stalk, added at bake time (`add_stalks`), which rises from the planting spot and leans out to its cap. White spots sit on every cap;
-variants with two caps get a small decorative mushroom (padi -1, no collider). The sprout is two puffballs at the planting spot.
-growth_t: R = 0.085 + 0.915 * z / Rise (the sprout owns R <= 0.075), G = part id (1 stalks + white spots, .92 caps = pale red in the shader (_CapColor, Palette.MushroomCap)), B = sway weight
-(0 everywhere: caps, spots and stalks never sway; they only squash), A = 1 (no flowers).
-Extra float attribute `padi` (pad index, pads only) is used by the bake to build COL_ boxes and by the jump check; FBX does not export it.
+The plant grows along Blender +Z (= Unity +Y) as a fungus patch. The node group lays out N walkable caps (apex at the pad height) that spiral
+outward and upward: pad k at height (k+1)/N * Rise, angle start + k*Twist (+ wobble), radius Reach * (0.25 + 0.75 k/(N-1)). The bake reads
+their centre / top / radius (`pad_info`, also used for the COL_ boxes and the jump check) and rebuilds the visible mesh (`build_patch`,
+2026-11-27, after real fungus clusters): every cap has its own slender stem rising from one mycelium mat at the planting spot (swollen
+foot, a smooth Bezier routed round the other caps and stems by `plan_stem`, flared apex, a hanging ring under most caps); caps take one of
+four shapes per variant (`CAPS`: convex, umbo, wavy, cushion) with an inrolled margin, radial gill ridges underneath and scattered warts on
+top; five or six young mushrooms (buttons, bells, small open caps) stand round the foot (no collider). The sprout is two puffballs.
+growth_t: R = 0.085 + 0.915 * z / Rise (the sprout owns R <= 0.075), G = part id: caps 0.897 (middle, the shader deepens the cap colour
+below .92) to 0.945 (margin and gills, paler toward cream); stems, warts, mat and roots 1 (`_StemFibre` on M_BridgeGrow: cream with
+fibres). B = sway weight 0 (nothing sways; caps only squash), A = 1 (no flowers).
+The baked object keeps the pads as JSON (`pads`) for the jump check; FBX does not export it.
 Reuses the node helpers and preview material of plants_bridge.py.
 """
+import json
 import math
 import random
 import bpy
@@ -273,97 +278,379 @@ def jump_check(pads):
                           worst_rise=round(worst_rise, 2), worst_hop=round(worst_hop, 2), errors=errs)
 
 
-HOLE_R = 0.7
+# ---------------------------------------------------------------- the patch (bake time)
+# The node group only lays out the walkable caps (centre, top, radius); the visible patch is rebuilt here, after real fungus clusters:
+# separate slender stems that rise from one mycelium mat (swollen foot, gentle lean, flared apex, a hanging ring under the cap), caps of
+# different shapes (convex, umbonate, wavy-plane, cushion) with an inrolled margin, radial gills underneath and scattered warts on top,
+# and a crowd of young mushrooms round the foot (buttons, bells, small open caps).
+# Cap part ids run 0.897 at the centre to 0.945 at the margin (the shader deepens the cap colour below .92 and pales it above), underside .92.
+V3 = mathutils.Vector
+CAPS = {1: ('convex', 'wavy'), 2: ('umbo', 'convex'), 3: ('convex', 'umbo', 'wavy'),
+        4: ('wavy', 'cushion', 'convex'), 5: ('cushion', 'umbo'), 6: ('umbo', 'wavy', 'convex')}
+INROLLED = ('convex', 'umbo', 'cushion', 'bell', 'button')
 
 
-def cut_hole(me, radius=HOLE_R):
-    """The first (lowest) cap gets a hole round the planting spot, where the other caps' stalks climb through it."""
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    padl = bm.verts.layers.float['padi']
-    dead = [f for f in bm.faces
-            if all(abs(v[padl]) < 0.5 for v in f.verts)
-            and math.hypot(*(sum((v.co.x for v in f.verts), 0.0) / len(f.verts), sum((v.co.y for v in f.verts), 0.0) / len(f.verts))) < radius]
-    bmesh.ops.delete(bm, geom=dead, context='FACES')
-    bm.to_mesh(me)
-    bm.free()
+def _smooth(a, b, x):
+    t = max(0.0, min(1.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
 
 
-def add_stalks(me, pads, rise):
-    """Bake-time stalks: every walkable cap gets a tube that starts at the planting spot (origin), hugs the ground, then rises to the cap's underside,
-    so the stalks pass under the lower caps. Plus a swollen root bulb at the origin. growth_t R = z / rise, G = 1.0 (stalk part), B = 0 (no sway)."""
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    col = bm.verts.layers.float_color['growth_t']
-    padl = bm.verts.layers.float['padi'] if 'padi' in bm.verts.layers.float else None
-    first = len(bm.faces)
+def cap_profile(shape, u, R):
+    """Top surface height (m, <= 0 except the umbo knob) below the cap's top at u = r / R. Walkable caps keep the middle within 0.2 m of
+    the collider top (cap top - 0.14)."""
+    s = R / 1.1
+    if shape == 'convex':
+        return -0.30 * s * u ** 2.2
+    if shape == 'umbo':                                               # flat cap with a low knob in the middle
+        return -0.10 * s + 0.10 * s * max(0.0, 1 - u / 0.32) ** 2 - 0.20 * s * u ** 3
+    if shape == 'wavy':                                               # plane, the margin lifts (and waves: see cap())
+        return -0.14 * s + 0.03 * s * u * u + 0.08 * s * _smooth(0.65, 1.0, u)
+    if shape == 'cushion':                                            # flat top, rounded steep shoulder
+        return -0.04 * s - 0.05 * s * u * u - 0.30 * s * _smooth(0.55, 1.0, u) ** 1.4
+    if shape == 'bell':
+        return -0.85 * R * u ** 2.4
+    if shape == 'button':
+        return -1.05 * R * u ** 2.0
+    raise ValueError(shape)
 
-    def add_vert(co):
-        v = bm.verts.new(co)
-        v[col] = (0.085 + 0.915 * max(0.0, min(1.0, co[2] / rise)), 1.0, 0.0, 1.0)
-        if padl is not None:
-            v[padl] = -1.0
+
+class _Patch:
+    def __init__(self, bm, rise):
+        self.bm, self.rise = bm, rise
+        self.col = bm.verts.layers.float_color.new('growth_t')
+
+    def vert(self, co, part, r=None):
+        v = self.bm.verts.new(co)
+        v[self.col] = (0.085 + 0.915 * max(0.0, min(1.0, co[2] / self.rise)) if r is None else r, part, 0.0, 1.0)
         return v
 
-    SEG, AROUND = 14, 12
-    for pd in pads:
-        cx, cy = pd['centre']
-        end = mathutils.Vector((cx, cy, pd['top'] - 0.6))
-        p0 = mathutils.Vector((0.0, 0.0, 0.0))
-        # the stalks bunch up: they rise together from the planting spot (control point high over the foot) and only lean out near their caps,
-        # so neighbouring stalks touch over most of their length
-        L = math.hypot(cx, cy) or 1.0
-        right = mathutils.Vector((-cy / L, cx / L, 0.0))                         # looking outward from the stem, to the left
-        p1 = mathutils.Vector((cx * 0.22, cy * 0.22, max(0.3, (pd['top'] - 0.6) * 0.85))) + right * 0.9   # stalks bow to the left
-        rings = []
-        for i in range(SEG + 1):
-            t = i / SEG
-            pt = (1 - t) ** 2 * p0 + 2 * (1 - t) * t * p1 + t * t * end
-            tan = (2 * (1 - t) * (p1 - p0) + 2 * t * (end - p1))
-            tan = tan.normalized() if tan.length > 1e-6 else mathutils.Vector((0, 0, 1))
-            side = tan.cross(mathutils.Vector((0, 0, 1)))
-            side = side.normalized() if side.length > 1e-4 else mathutils.Vector((1, 0, 0))
-            up = side.cross(tan).normalized()
-            rad = 0.30 - 0.12 * t + (0.07 if i in (SEG // 2,) else 0.0)          # tapers, one slight collar swelling mid-way
-            rings.append([add_vert(pt + (side * math.cos(a * math.tau / AROUND) + up * math.sin(a * math.tau / AROUND)) * rad) for a in range(AROUND)])
-        for r0, r1 in zip(rings, rings[1:]):
-            for a in range(AROUND):
-                b_ = (a + 1) % AROUND
-                bm.faces.new((r0[a], r0[b_], r1[b_], r1[a]))
-    # root bulb
-    bulb = bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=10, radius=0.5)
-    bmesh.ops.scale(bm, vec=(1.3, 1.3, 0.8), verts=bulb['verts'])
-    for v in bulb['verts']:
-        v[col] = (0.085 + 0.915 * max(0.0, min(1.0, v.co.z / rise)), 1.0, 0.0, 1.0)
-        if padl is not None:
-            v[padl] = -1.0
+    def face(self, vs, want):
+        f = self.bm.faces.new(vs)
+        f.normal_update()
+        if f.normal.dot(want) < 0:
+            f.normal_flip()
+        f.smooth = True
+        return f
+
+
+def _rot_to(t):
+    """Rotation taking local +Z onto direction t."""
+    return V3((0, 0, 1)).rotation_difference(t.normalized()).to_matrix()
+
+
+def tube(P, pts, radii, around, part, ellip=1.0, spin=0.0):
+    n = len(pts)
+    tans = [(pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)]).normalized() for i in range(n)]
+    ref = V3((1, 0, 0)) if abs(tans[0].x) < 0.9 else V3((0, 1, 0))
+    side = tans[0].cross(ref).normalized()
+    rings = []
+    for i in range(n):
+        side = (side - tans[i] * side.dot(tans[i])).normalized()        # parallel transport: no twist
+        up = tans[i].cross(side)
+        rings.append([P.vert(pts[i] + (side * math.cos(a * math.tau / around + spin) * ellip + up * math.sin(a * math.tau / around + spin)) * radii[i], part)
+                      for a in range(around)])
+    for i in range(n - 1):
+        mid = (pts[i] + pts[i + 1]) * 0.5
+        for a in range(around):
+            b_ = (a + 1) % around
+            q = (rings[i][a], rings[i][b_], rings[i + 1][b_], rings[i + 1][a])
+            P.face(q, sum((v.co for v in q), V3()) / 4 - mid)
+    return rings
+
+
+def cap(P, base, M, R, shape, NA, rng, us, shift=0.0, warts=0, top_us=None, under_n=5):
+    """A cap whose top centre is `base`; local +Z (M) is the stem axis. Rings: centre, top_us, margin roll, gill underside down to u = us
+    (left open: the stem's flared apex fills it)."""
+    s = R / 1.1
+    ph = [rng.uniform(0, math.tau) for _ in range(4)]
+    k = rng.choice((5, 6, 7))
+    wavy = shape == 'wavy'
+
+    def rad(a):
+        return R * (1 + 0.035 * math.sin(2 * a + ph[0]) + 0.025 * math.sin(3 * a + ph[1])
+                    + (0.03 * math.sin(k * a + ph[2]) if wavy else 0.012 * math.sin(5 * a + ph[2])))
+
+    def h(u, a):
+        z = cap_profile(shape, u, R)
+        if wavy:
+            z += 0.07 * s * u ** 3 * math.sin(k * a + ph[2])
+        return z
+
+    def pt(u, a, z):
+        return base + M @ V3((math.cos(a) * u * rad(a), math.sin(a) * u * rad(a), z))
+
+    def cpart(u):
+        return max(0.893, min(0.945, 0.897 + 0.043 * u ** 1.3 + shift))
+
+    up, down = M @ V3((0, 0, 1)), M @ V3((0, 0, -1))
+    angs = [i * math.tau / NA for i in range(NA)]
+    top_us = top_us or [0.06, 0.15, 0.27, 0.4, 0.53, 0.66, 0.78, 0.89, 1.0]
+    thick = lambda u: s * (0.05 + 0.24 * (1 - u) ** 1.1) if shape not in ('bell', 'button') else R * (0.08 + 0.1 * (1 - u))
+    rings, kinds = [], []
+    for u in top_us:
+        rings.append([P.vert(pt(u, a, h(u, a)), cpart(u)) for a in angs])
+        kinds.append('top')
+    if wavy:
+        roll = ((1.008, -0.025 * s), (0.985, -0.05 * s))
+    else:
+        roll = ((1.012, -0.04 * s), (0.965, -0.085 * s))
+    for u, dz in roll:
+        rings.append([P.vert(pt(u, a, h(1.0, a) + dz), 0.945) for a in angs])
+        kinds.append('rim')
+    u0 = roll[-1][0] - 0.035
+    for j in range(under_n):
+        u = u0 + (us - u0) * j / (under_n - 1)
+        gill = 0.075 * s * math.sin(math.pi * j / (under_n - 1))
+        rings.append([P.vert(pt(u, a, h(u, a) - thick(u) - (gill if i % 2 else 0.0)), 0.945) for i, a in enumerate(angs)])   # gills: pale cream
+        kinds.append('under')
+    centre = P.vert(pt(0, 0, h(0, 0)), cpart(0))
+    for i in range(NA):
+        P.face((centre, rings[0][i], rings[0][(i + 1) % NA]), up)
+    for r in range(len(rings) - 1):
+        kind = kinds[r + 1] if kinds[r] == kinds[r + 1] else 'rim'
+        for i in range(NA):
+            j = (i + 1) % NA
+            am = (angs[i] + (angs[j] if j else math.tau)) * 0.5
+            want = up if kind == 'top' else down if kind == 'under' else M @ V3((math.cos(am), math.sin(am), 0))
+            P.face((rings[r][i], rings[r][j], rings[r + 1][j], rings[r + 1][i]), want)
+    # warts: low irregular white patches, scattered (more toward the middle), following the surface
+    placed = []
+    for _ in range(warts * 12):
+        if len(placed) >= warts:
+            break
+        u = 0.82 * rng.random() ** 0.75
+        a = rng.uniform(0, math.tau)
+        w = R * rng.uniform(0.045, 0.095) * (1.25 - 0.5 * u)
+        q = (u * math.cos(a), u * math.sin(a))
+        if any(math.hypot(q[0] - o[0], q[1] - o[1]) * R < (w + ow) * 1.3 for o, ow in placed):
+            continue
+        placed.append((q, w))
+        c = pt(u, a, h(u, a))
+        outer, inner = [], []
+        for i in range(6):
+            b_ = i * math.tau / 6 + rng.uniform(-0.25, 0.25)
+            for ring, f_, lift in ((outer, 1.0, -0.012), (inner, 0.55, 0.22)):
+                rr = w * f_ * rng.uniform(0.8, 1.15)
+                lx, ly = q[0] * R + rr * math.cos(b_), q[1] * R + rr * math.sin(b_)
+                uu = math.hypot(lx, ly) / R
+                aa = math.atan2(ly, lx)
+                ring.append(P.vert(pt(uu, aa, h(min(uu, 1.0), aa) + lift * w), 1.0))
+        apex = P.vert(c + up * (0.3 * w), 1.0)
+        below = c - up * 0.5
+        for i in range(6):
+            j = (i + 1) % 6
+            P.face((outer[i], outer[j], inner[j], inner[i]), (outer[i].co + inner[j].co) * 0.5 - below)
+            P.face((inner[i], inner[j], apex), (inner[i].co + apex.co) * 0.5 - below)
+    return h, thick
+
+
+def bezier(p0, p1, p2, p3, n):
+    out = []
+    for i in range(n + 1):
+        t = i / n
+        out.append(p0 * (1 - t) ** 3 + p1 * 3 * (1 - t) ** 2 * t + p2 * 3 * (1 - t) * t * t + p3 * t ** 3)
+    return out
+
+
+def _bend(pts):
+    e = 0.0
+    for a, b_, c in zip(pts, pts[1:], pts[2:]):
+        d1, d2 = (b_ - a), (c - b_)
+        if d1.length > 1e-6 and d2.length > 1e-6:
+            e += d1.angle(d2) ** 2
+    return e
+
+
+def plan_stem(foot_opts, E, H, rs, caps, own, others, rng):
+    """Pick the smoothest Bezier from a foot near the planting spot to E (vertical arrival) that misses every other cap and stem."""
+    best = None
+    for foot in foot_opts:
+        d = V3((E.x - foot.x, E.y - foot.y, 0))
+        L = d.length
+        dirv = d.normalized() if L > 0.05 else V3((1, 0, 0))
+        lat = V3((-dirv.y, dirv.x, 0))
+        for a_ in (0.1, 0.25, 0.4, 0.55):
+            for h1 in (0.2, 0.35, 0.55, 0.75):
+                for l_ in (-0.35, 0.0, 0.35):
+                    for h2 in (0.3, 0.55):
+                        p1 = foot + dirv * (a_ * L) + lat * (l_ * max(L, 0.6)) + V3((0, 0, h1 * H))
+                        p2 = V3((E.x, E.y, E.z - h2 * H))
+                        pts = bezier(foot, p1, p2, E, 20)
+                        hits, soft = 0, 0.0
+                        for i, p in enumerate(pts):
+                            if i and p.z < pts[i - 1].z - 1e-3:
+                                hits += 1
+                            for ci, c in enumerate(caps):
+                                if ci == own and (E - p).length < 0.9:
+                                    continue
+                                dd = math.hypot(p.x - c['centre'][0], p.y - c['centre'][1])
+                                if dd < c['R'] + rs + 0.06 and c['zlo'] - rs - 0.06 < p.z < c['top'] + 0.12:
+                                    hits += 1
+                                elif dd < c['R'] and c['top'] < p.z < c['top'] + 1.9:
+                                    soft += 0.25                       # over a lower cap, in the jumper's head room
+                            if p.z > 0.45 and i % 2 == 0:
+                                for q, rq in others:
+                                    if (p - q).length < rs + rq + 0.04:
+                                        hits += 1
+                        horiz = math.hypot(p1.x - foot.x, p1.y - foot.y)
+                        steep = 3.0 * max(0.0, horiz / (p1.z - foot.z) - 0.7)     # stems leave the mat steeply, like real ones
+                        cost = hits * 100 + _bend(pts) + soft + steep + 0.3 * abs(l_) + rng.random() * 0.05
+                        if best is None or cost < best[0]:
+                            best = (cost, foot, p1, p2, hits)
+    return best
+
+
+def build_patch(pads, rise, n):
+    """The visible mesh of variant n: stems, caps, warts, mycelium mat, young mushrooms and the sprout. Returns a new Mesh."""
+    rng = random.Random(n * 977 + 13)
+    bm = bmesh.new()
+    P = _Patch(bm, rise)
+    shapes = CAPS[n]
+    caps = []
+    for k, pd in enumerate(pads):
+        R = pd['radius']
+        caps.append(dict(centre=pd['centre'], top=pd['top'], R=R, shape=shapes[k % len(shapes)], zlo=pd['top'] - 0.48 * R / 1.1))
+    stems = []                                          # (coarse sample points with radii) of stems already placed
+    feet = []
+    for k, c in enumerate(caps):
+        R = c['R']
+        rb = 0.09 + 0.09 * R
+        us = min(0.42, rb * 1.8 / R)
+        zc = cap_profile(c['shape'], us, R) - R / 1.1 * (0.05 + 0.24 * (1 - us) ** 1.1)
+        E = V3((c['centre'][0], c['centre'][1], c['top'] + zc + 0.06))
+        opts = []
+        base_ang = math.atan2(c['centre'][1], c['centre'][0])
+        for fd in (0.1, 0.22, 0.34):
+            for da in (0.0, 0.7, -0.7, 1.4, -1.4, math.pi):
+                f = V3((fd * math.cos(base_ang + da), fd * math.sin(base_ang + da), -0.3))
+                if all((f - g).length > rb + gr + 0.02 for g, gr in feet):
+                    opts.append(f)
+        best = plan_stem(opts, E, E.z, rb * 1.15, caps, k, [q for s_ in stems for q in s_], rng)
+        _, foot, p1, p2, hits = best
+        c['hits'] = hits
+        feet.append((foot, rb))
+        pts = bezier(foot, p1, p2, E, 26)
+        tot = len(pts) - 1
+        acc = [0.0]
+        for a_, b_ in zip(pts, pts[1:]):
+            acc.append(acc[-1] + (b_ - a_).length)
+        radii = []
+        for i, p in enumerate(pts):
+            t = i / tot
+            r = rb * (1.25 - 0.45 * t)
+            r *= 1 + 0.3 * math.exp(-(max(0.0, acc[i] - 0.3) / 0.25) ** 2)       # swollen foot, just out of the mat
+            r += rb * 0.95 * _smooth(0.5, 0.0, acc[-1] - acc[i]) ** 2             # the last half metre flares into the gills
+            r *= 1 + 0.035 * math.sin(acc[i] * 5.3 + k)
+            radii.append(r)
+        tube(P, pts, radii, 12, 1.0, ellip=rng.uniform(0.88, 1.0), spin=rng.uniform(0, 1))
+        stems.append([(pts[i], radii[i]) for i in range(0, len(pts), 2)])
+        # hanging ring (annulus) a little under the cap, on most stems: two-sided skirt with a wavy hem
+        if k != len(caps) - 1 or len(caps) == 2:
+            zr = E.z - 0.32 - 0.1 * R
+            i = min(range(len(pts)), key=lambda i: abs(pts[i].z - zr))
+            ctr, rr = pts[i], radii[i]
+            t_ = (pts[min(i + 1, tot)] - pts[max(i - 1, 0)]).normalized()
+            Mr = _rot_to(t_)
+            NA = 20
+            ph = rng.uniform(0, math.tau)
+            for thick_dz, outward in ((0.0, True), (-0.014, False)):
+                rings = []
+                for (rad, drop) in ((rr * 0.98, 0.0), (rr + 0.09, 0.03), (rr + 0.15, 0.1), (rr + 0.18, 0.2)):
+                    rings.append([P.vert(ctr + Mr @ V3((math.cos(a * math.tau / NA) * rad, math.sin(a * math.tau / NA) * rad,
+                                                        -drop - 0.12 * drop * math.sin(a * math.tau / NA * 5 + ph) + thick_dz)), 1.0)
+                                  for a in range(NA)])
+                for r in range(3):
+                    for a in range(NA):
+                        b_ = (a + 1) % NA
+                        q = (rings[r][a], rings[r][b_], rings[r + 1][b_], rings[r + 1][a])
+                        cq = sum((v.co for v in q), V3()) / 4
+                        out = (cq - ctr - t_ * (cq - ctr).dot(t_)).normalized() + t_ * 0.6
+                        P.face(q, out if outward else -out)
+        M = _rot_to(V3((0, 0, 1)))
+        cap(P, V3((c['centre'][0], c['centre'][1], c['top'])), M, R, c['shape'], 36, rng, us,
+            shift=rng.uniform(-0.004, 0.004), warts=rng.randint(10, 14))
+    # mycelium mat: a low, lumpy white mound over the stem feet, and a few root strands along the ground
+    mound = bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=8, radius=0.55)
+    ph = [rng.uniform(0, math.tau) for _ in range(3)]
+    for v in mound['verts']:
+        a = math.atan2(v.co.y, v.co.x)
+        f = 1 + 0.12 * math.sin(3 * a + ph[0]) + 0.08 * math.sin(5 * a + ph[1])
+        v.co = V3((v.co.x * 1.25 * f, v.co.y * 1.15 * f, v.co.z * 0.5 - 0.03))
+        v[P.col] = (0.085, 1.0, 0.0, 1.0)
+    for f in {f for v in mound['verts'] for f in v.link_faces}:
+        f.smooth = True
+    for i in range(4):
+        a = i * math.tau / 4 + rng.uniform(-0.5, 0.5)
+        L = rng.uniform(0.9, 1.4)
+        side = rng.uniform(-0.3, 0.3)
+        pts = [V3((math.cos(a) * (0.35 + L * t) - math.sin(a) * side * math.sin(t * 3), math.sin(a) * (0.35 + L * t) + math.cos(a) * side * math.sin(t * 3),
+                   0.03 - 0.06 * t)) for t in (j / 7 for j in range(8))]
+        tube(P, pts, [0.06 - 0.04 * j / 7 for j in range(8)], 6, 1.0)
+    # young mushrooms round the foot: buttons, bells and small open caps, each leaning a little; never inside a stem or under a cap's rim
+    kinds = [('button', 0.11, 0.16, 0.10, 0.18), ('button', 0.13, 0.18, 0.14, 0.24), ('bell', 0.16, 0.22, 0.32, 0.5),
+             ('bell', 0.14, 0.2, 0.25, 0.4), ('convex', 0.24, 0.34, 0.45, 0.75), ('umbo', 0.2, 0.28, 0.4, 0.6), ('wavy', 0.26, 0.36, 0.5, 0.8)]
+    rng.shuffle(kinds)
+    count = 6 if len(caps) == 2 else 5
+    low = [q for s_ in stems for q in s_ if q[0].z < 1.2]
+    spots = [V3((-0.45, -0.1, 0)), V3((0.35, 0.15, 0))]
+    made = 0
+    for kind, r0, r1, h0, h1 in kinds * 3:
+        if made >= count:
+            break
+        for _try in range(40):
+            ang = rng.uniform(0, math.tau)
+            dist = rng.uniform(0.55, 1.6)
+            base = V3((dist * math.cos(ang), dist * math.sin(ang), 0))
+            R = rng.uniform(r0, r1)
+            ht = rng.uniform(h0, h1)
+            if any(math.hypot(base.x - q.x, base.y - q.y) < rq + R + 0.08 for q, rq in low):
+                continue
+            if any((base - sp).length < R + 0.3 for sp in spots):
+                continue
+            under = [c for c in caps if math.hypot(base.x - c['centre'][0], base.y - c['centre'][1]) < c['R'] + R]
+            if any(c['zlo'] - 0.15 < ht + 0.1 for c in under):
+                continue
+            break
+        else:
+            continue
+        spots.append(base)
+        made += 1
+        lean = V3((rng.uniform(-0.12, 0.12), rng.uniform(-0.12, 0.12), 1.0)).normalized()
+        rb = 0.012 + 0.17 * R if kind != 'button' else 0.42 * R
+        us = min(0.75, rb * 1.4 / R) if kind != 'button' else 0.62
+        top = base + lean * ht
+        M = _rot_to(lean)
+        tip = top + M @ V3((0, 0, cap_profile(kind, us, R) - R * 0.05))
+        pts = bezier(base - V3((0, 0, 0.06)), base + V3((0, 0, ht * 0.35)), tip - lean * ht * 0.3, tip, 6)
+        radii = [rb * (1.25 - 0.35 * (i / 6)) * (1 + 0.5 * math.exp(-((i / 6) / 0.12) ** 2)) + (rb * 0.6 * _smooth(0.7, 1.0, i / 6) if kind != 'button' else 0.0) for i in range(7)]
+        tube(P, pts, radii, 8, 1.0)
+        cap(P, top, M, R, kind, 14, rng, us, shift=rng.uniform(-0.012, 0.01), warts=rng.choice((0, 3, 4)) if kind in ('button', 'bell') else 0,
+            top_us=[0.2, 0.45, 0.7, 0.88, 1.0], under_n=3)
     # the sprout: two small puffball mushrooms at the planting spot (one white and round, one taller, oval and cap-coloured). Visible at growth 0.08
-    def blob(centre, radii, part, segs=14):
-        res = bmesh.ops.create_uvsphere(bm, u_segments=segs, v_segments=10, radius=1.0)
+    def blob(centre, radii, part):
+        res = bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=1.0)
         bmesh.ops.scale(bm, vec=radii, verts=res['verts'])
         bmesh.ops.translate(bm, vec=centre, verts=res['verts'])
         for v in res['verts']:
-            v[col] = (min(0.075, max(0.0, v.co.z / 1.1 * 0.075)), part, 0.0, 1.0)
-            if padl is not None:
-                v[padl] = -1.0
+            v[P.col] = (min(0.075, max(0.0, v.co.z / 1.1 * 0.075)), part, 0.0, 1.0)
+        for f in {f for v in res['verts'] for f in v.link_faces}:
+            f.smooth = True
+
     def post(centre, radius, height, part):
         res = bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=radius * 1.3, radius2=radius, depth=height)
         bmesh.ops.translate(bm, vec=(centre[0], centre[1], height * 0.5), verts=res['verts'])
         for v in res['verts']:
-            v[col] = (min(0.075, max(0.0, v.co.z / 1.1 * 0.075)), part, 0.0, 1.0)
-            if padl is not None:
-                v[padl] = -1.0
+            v[P.col] = (min(0.075, max(0.0, v.co.z / 1.1 * 0.075)), part, 0.0, 1.0)
     post((-0.45, -0.1), 0.07, 0.28, 1.0)                          # user request: the white sprout mushroom is smaller
     blob((-0.45, -0.1, 0.34), (0.2, 0.2, 0.18), 1.0)             # round white puffball
     blob((-0.45, -0.1, 0.23), (0.18, 0.18, 0.04), 1.0)
     post((0.35, 0.15), 0.1, 0.55, 1.0)
     blob((0.35, 0.15, 0.85), (0.27, 0.27, 0.42), 0.92)            # taller oval one in the cap colour
     blob((0.35, 0.15, 0.58), (0.3, 0.3, 0.05), 1.0)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[first:])
-    for f in bm.faces[first:]:
-        f.smooth = True
+    me = bpy.data.meshes.new('patch_tmp')
     bm.to_mesh(me)
     bm.free()
+    return me, [c.get('hits', 0) for c in caps]
 
 
 def _box(name, centre, size, main, coll):
@@ -407,11 +694,13 @@ def bake_variant(n, offset_x=0.0):
     bmesh.ops.recalc_face_normals(bm, faces=closed)
     bm.to_mesh(me)
     bm.free()
-    me.materials.clear()
+    pads = pad_info(me)                                 # the node group's caps only give the layout: the visible patch is rebuilt
+    me2, hits = build_patch(pads, p['RiseTotal'], n)
+    main.data = me2
+    bpy.data.meshes.remove(me)
+    me = me2
+    me.name = name
     me.materials.append(bpy.data.materials[MAT])
-    pads = pad_info(me)
-    cut_hole(me)
-    add_stalks(me, pads, p['RiseTotal'])
     shade_by_angle(me)
     mk = lambda nm, loc: _empty(nm, loc, main, coll)
     last = pads[-1]
@@ -424,6 +713,8 @@ def bake_variant(n, offset_x=0.0):
         d = 2 * pd['radius'] * 0.92
         _box('COL_%s_%d@P' % (nn, k), (pd['centre'][0], pd['centre'][1], pd['top'] - (0.14 if pd['dome'] else DISH * 0.55 + 0.1)), (d, d, 0.2), main, coll)   # dish: top halfway down the dish; dome: just under the apex
     main['kind'] = 'Platform'
+    main['pads'] = json.dumps(pads)
+    main['stem_hits'] = str(hits)
     main['params'] = str({k: round(v, 3) for k, v in p.items()})
     return main
 
@@ -433,8 +724,8 @@ def build_all(count=6, save=True):
     mains = [bake_variant(i + 1, offset_x=i * 14.0) for i in range(count)]
     reports = {}
     for m in mains:
-        ok, rep = jump_check(pad_info(m.data))
-        reports[m.name] = dict(ok=ok, **rep)
+        ok, rep = jump_check(json.loads(m['pads']))
+        reports[m.name] = dict(ok=ok, tris=sum(len(f.vertices) - 2 for f in m.data.polygons), stem_hits=m['stem_hits'], **rep)
     old = bpy.data.objects.get('GN_Platform_Source')
     if old:
         bpy.data.objects.remove(old, do_unlink=True)
