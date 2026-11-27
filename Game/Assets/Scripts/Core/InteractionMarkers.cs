@@ -18,8 +18,6 @@ namespace PlantGame.Core
         public float size = 0.85f;
         [Tooltip("A pickup this much beyond reach shows its seed colour (thin) when the player faces it.")] public float earlyColourExtra = 2f;
         public float earlyColourAngle = 40f;
-        [Tooltip("An unfocused yellow / orange circle or pickup diamond this close (m) is hidden unless the player faces it.")] public float behindRadius = 3f;
-        [Tooltip("...within this angle (degrees) of the facing direction.")] public float behindAngle = 30f;
         [Tooltip("Pickup diamonds float this much higher than use circles, clear of the hovering item.")] public float pickupLift = 0.5f;
         [Tooltip("A beanstalk / bridge circle in reach turns purple only while the player faces it within this angle.")] public float travelFacingAngle = 30f;
         [Tooltip("The thick (focused) pickup diamond sits this much lower than the base spot, right over the seed.")] public float thickDrop = 0.35f;
@@ -54,6 +52,20 @@ namespace PlantGame.Core
         void OnEnable() { GameEvents.ItemPickedUp += OnPicked; }
         void OnPicked(Inventory.ItemDefinition _) { _blockReadyUntil = Time.unscaledTime + readyDelayAfterPickup; }
 
+        // Arrival: the circle back (bridge end, beanstalk foot / top, last mushroom cap) stays hidden after the player came from
+        // there, until they have walked ArrivalClear away: nobody turns round at the far end straight away.
+        readonly HashSet<(Object, int)> _armed = new HashSet<(Object, int)>();
+        PlantInstance _capArmed; Vector3 _capArmedPos;
+
+        /// <summary>True while the marker for (owner, slot) at pos must stay hidden; disarms once the player is far enough away.</summary>
+        bool Suppressed(Object owner, int slot, Vector3 pos, Vector3 me)
+        {
+            var key = (owner, slot);
+            if (!_armed.Contains(key)) return false;
+            if (FlatDistance(pos, me) > CapHops.ArrivalClear) { _armed.Remove(key); return false; }
+            return true;
+        }
+
         int _used, _shown;      // markers handed out this frame / left active by the last one
         float _pulse;           // the shared size pulse of this frame
         Vector3 _camPos;
@@ -65,6 +77,7 @@ namespace PlantGame.Core
             bool thickRefill = false;
             _seen.Clear();
             Tappables.Clear();
+            if (_pc != null && _pc.IsClimbing) ArmStalks();
             if (_pi != null && _cam != null)
             {
                 _pulse = 1f + 0.08f * Mathf.Sin(Time.unscaledTime * 4f);
@@ -161,8 +174,6 @@ namespace PlantGame.Core
                 bool slim = waterRing || wetGoal || (soilRing ? !ready : water && !close && !focused);
                 var sprite = pickup ? (thick ? UiSprites.DiamondThick : UiSprites.DiamondThin) : slim ? UiSprites.RingThin : soilRing ? UiSprites.RingSlim : UiSprites.Ring;
                 var colour = focused ? rdy : near;
-                // yellow / orange markers and pickup diamonds: nothing drawn for what is close but behind the player
-                if (!focused && (pickup || colour == nearColor || colour == SoilFar) && !water && BehindPlayer(own)) continue;
                 if (water && !slim && ready) thickRefill = true;
                 if (t.interactable is GoalFlag { kind: GoalKind.Gate } gate)
                 {   // the portal fills the middle of a gate: one circle in front of it and one behind it (centred) instead
@@ -182,6 +193,17 @@ namespace PlantGame.Core
             return thickRefill;
         }
 
+        void ArmStalks()
+        {
+            Vector3 me = transform.position;
+            var volumes = PlantGame.Player.ClimbableVolume.All;
+            for (int i = 0; i < volumes.Count; i++)
+            {
+                var v = volumes[i];
+                if (FlatDistance(v.ClimbLinePoint, me) < 3f && me.y > v.Bounds.min.y - 1f && me.y < v.TopY + 3f) { _armed.Add((v, 0)); _armed.Add((v, 1)); }
+            }
+        }
+
         /// <summary>Touch, grown beanstalks: a circle at the foot (and at the top, to climb back down); tapping it climbs the whole stalk.</summary>
         void MarkBeanstalks()
         {
@@ -199,7 +221,7 @@ namespace PlantGame.Core
                 }
                 var pos = new Vector3(foot.x, (atTop ? v.TopY : v.Bounds.min.y) + 2.1f, foot.z);
                 float dist = FlatDistance(pos, me);
-                if (dist > showRadius) continue;
+                if (dist > showRadius || Suppressed(v, atTop ? 1 : 0, pos, me)) continue;
                 pos.y += Bob(pos.x * 1.7f);
                 PlaceRing(pos, dist <= _pi.Sensor.range && Facing(pos, v.Bounds.center - me));
                 Tappables.Add(new Tappable { position = pos, climb = v });
@@ -215,12 +237,12 @@ namespace PlantGame.Core
             {
                 var pl = plants[i];
                 if (pl.kind != PlantKind.Bridge || !pl.IsGrown || !pl.TryGetEnds(out var a, out var t)) continue;
-                if (OnBridge(a, t, me)) continue;   // already on the vine: no circles
+                if (OnBridge(a, t, me)) { _armed.Add((pl, 0)); _armed.Add((pl, 1)); continue; }   // already on the vine: no circles, and none at the end it leads to until the player walks away
                 for (int e = 0; e < 2; e++)
                 {
                     Vector3 from = e == 0 ? a : t, to = e == 0 ? t : a;
                     float dist = FlatDistance(from, me);
-                    if (dist > showRadius) continue;
+                    if (dist > showRadius || Suppressed(pl, e, from, me)) continue;
                     Vector3 along = to - from; along.y = 0f; along.Normalize();
                     var pos = from + along * 0.8f + Vector3.up * (1.6f + Bob(from.x * 1.7f));
                     PlaceRing(pos, dist <= _pi.Sensor.range && Facing(pos, along));
@@ -229,11 +251,18 @@ namespace PlantGame.Core
             }
         }
 
-        /// <summary>Mushroom caps: a circle over each cap the player can hop to from here.</summary>
+        /// <summary>Mushroom caps: a circle over each cap the player can hop to from here. Purple = within reach and faced (E hops there),
+        /// yellow = a hop that is possible but further away or not faced. Nothing at the end cap until the player has walked away from it.</summary>
         void MarkCaps()
         {
             Vector3 me = transform.position;
-            CapHops.Find(me, _hops);
+            if (CapHops.OnEndCap(me, out var endPlant, out var endTop)) { _capArmed = endPlant; _capArmedPos = endTop; }
+            if (_capArmed != null)
+            {
+                if (FlatDistance(_capArmedPos, me) > CapHops.ArrivalClear) _capArmed = null;
+                else return;
+            }
+            CapHops.Find(me, _hops, true);
             foreach (var o in _hops)
             {
                 float bob = Bob(o.point.x * 1.7f);
@@ -245,7 +274,9 @@ namespace PlantGame.Core
                     Vector3 dir = flat.sqrMagnitude > 0.01f ? flat.normalized : transform.forward;
                     pos = me + dir * 3f; pos.y = Mathf.Max(o.point.y, me.y) + 2f + bob;
                 }
-                Place(pos, 1.25f, UiSprites.Ring, readyColor);
+                bool ready = o.inReach && Facing(pos, flat);
+                if (ready) Place(pos, 1.25f, UiSprites.Ring, readyColor);
+                else Place(pos, 1f, UiSprites.RingSlim, nearColor);
                 Tappables.Add(new Tappable { position = pos, cap = true, capPoint = o.point });
             }
         }
@@ -286,20 +317,6 @@ namespace PlantGame.Core
             var f = PlantGame.Player.TouchInput.Active && _pi.Sensor.facing != null ? _pi.Sensor.facing : _cam.transform;
             Vector3 fwd = f.forward; fwd.y = 0f;
             return fwd.sqrMagnitude > 1e-4f && Vector3.Angle(fwd, to) <= travelFacingAngle;
-        }
-
-        /// <summary>True when the thing is within behindRadius of the player (flat) and outside behindAngle of the facing direction.</summary>
-        bool BehindPlayer(Bounds bounds)
-        {
-            Vector3 me = transform.position;
-            Vector3 closest = bounds.ClosestPoint(me);
-            Vector3 near = closest - me; near.y = 0f;
-            if (near.sqrMagnitude > behindRadius * behindRadius) return false;
-            Vector3 to = bounds.center - me; to.y = 0f;
-            if (near.sqrMagnitude < 1e-4f || to.sqrMagnitude < 0.25f) return false;   // standing on / right at it
-            var f = PlantGame.Player.TouchInput.Active && _pi.Sensor.facing != null ? _pi.Sensor.facing : _cam.transform;
-            Vector3 fwd = f.forward; fwd.y = 0f;
-            return fwd.sqrMagnitude > 1e-4f && Vector3.Angle(fwd, to) > behindAngle;
         }
 
         /// <summary>True when the point stands on the bridge between its two ends (along it, near its width, near its height).</summary>
