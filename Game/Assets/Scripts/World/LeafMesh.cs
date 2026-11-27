@@ -70,9 +70,9 @@ namespace PlantGame.World
             b.transform.localRotation = Quaternion.Euler(-24f, 0f, 0f);   // the blade tip (+X) points to the player's right; the front edge lifts so the chase camera sees the top
             b.AddComponent<MeshFilter>().sharedMesh = Build(L, W, 0.35f, 0.1f, 28);
             var mr = b.AddComponent<MeshRenderer>(); mr.sharedMaterial = blade; mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            b.AddComponent<Core.FadeWhenBlocking>().alpha = 0.3f;   // the blade (not the stems held in the hands) turns see-through while it hangs between the chase camera and the way ahead
             Arm(root.transform, leftHand, leftEnd, new Vector3(-0.95f, 1.9f, 0.1f), 0.075f, stem);    // the leaf's stem, thicker
             Arm(root.transform, rightHand, rightEnd, new Vector3(0.95f, 1.9f, 0.1f), 0.05f, stem);    // a thinner vine from the tip
-            root.AddComponent<Core.FadeWhenBlocking>().alpha = 0.3f;   // see-through while it hangs between the chase camera and the way ahead
             return root;
         }
 
