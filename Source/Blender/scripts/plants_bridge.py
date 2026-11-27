@@ -383,8 +383,8 @@ def build_group(style=None):
     inst = []
     for i, hr in enumerate(rails):
         for kind, cnt, geo, pid, smin, smax, sd in (('leaf', leaf_n, leaf_geo, 0.67, 0.6, 1.4, 11),
-                                                  ('flw_w', flw_n, flower_white, None, 1.8, 2.6, 23),
-                                                  ('flw_y', flw_n, flower_yellow, None, 1.8, 2.6, 37)):
+                                                  ('flw_w', flw_n, flower_white, None, 1.26, 1.82, 23),
+                                                  ('flw_y', flw_n, flower_yellow, None, 1.26, 1.82, 37)):   # user request: flowers 30% smaller (were 1.8-2.6)
             rail = hr if pid is not None else b.make('GeometryNodeTrimCurve', {'Curve': hr, 'Start': FLOWER_START_CLEAR, 'End': 1000.0}, mode='LENGTH')   # flowers: the same count, spread past the start
             pts = b.make('GeometryNodeCurveToPoints', {'Curve': rail, 'Count': cnt}, mode='COUNT')
             tilt = 0.7 if pid is not None else 0.25     # leaves tumble, flowers stay mostly upright-facing
