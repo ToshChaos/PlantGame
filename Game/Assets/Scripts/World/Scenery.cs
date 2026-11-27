@@ -936,7 +936,7 @@ namespace PlantGame.World
             Prim("Base", PrimitiveType.Cylinder, parent, pos + Vector3.down * 0.03f, new Vector3(2.4f, 0.05f, 2.4f), PatchBase(foliage), false);
         }
 
-        /// <summary>Parachute leaf plant: a short pale stalk carrying three huge leaves (the parachute leaves) on curved stems, plus a soft glow so it stands out on the island.</summary>
+        /// <summary>Parachute leaf plant: a short pale stalk carrying three huge yellow-orange leaves (the parachute leaves) on curved stems, plus a soft glow so it stands out on the island.</summary>
         public static void LeafPlant(Transform parent, Vector3 pos, System.Random rnd)
         {
             EnsureMaterials();
@@ -952,7 +952,7 @@ namespace PlantGame.World
             for (int k = 0; k < 5; k++)
             {
                 float la = k * 1.2566f + 0.3f; var lo = new Vector3(Mathf.Cos(la), 0, Mathf.Sin(la));
-                var lf = Prim("Leaflet" + k, PrimitiveType.Sphere, parent, pos + lo * 0.5f + Vector3.up * (0.25f + 0.12f * k), new Vector3(0.7f, 0.05f, 0.24f), light, false);
+                var lf = Prim("Leaflet" + k, PrimitiveType.Sphere, parent, pos + lo * 0.5f + Vector3.up * (0.25f + 0.12f * k), new Vector3(0.7f, 0.05f, 0.24f), LeafMesh.PlantLeafletMaterial() ?? light, false);
                 lf.transform.rotation = Quaternion.AngleAxis(-la * Mathf.Rad2Deg, Vector3.up) * Quaternion.Euler(0, 0, 18f);
             }
             float a0 = (float)rnd.NextDouble() * 6.28f;
@@ -970,8 +970,8 @@ namespace PlantGame.World
                 var leaf = new GameObject("Leaf" + i); leaf.transform.SetParent(parent, true);
                 leaf.transform.position = armEnd + dirUp * (L * 0.5f);
                 leaf.transform.rotation = Quaternion.FromToRotation(Vector3.right, dirUp);
-                leaf.AddComponent<MeshFilter>().sharedMesh = LeafMesh.Build(L, W, 0.25f, 0.3f, 28);
-                leaf.AddComponent<MeshRenderer>().sharedMaterial = Kit.Mat("M_GlideLeaf") ?? light;
+                leaf.AddComponent<MeshFilter>().sharedMesh = LeafMesh.Build(L, W, 0.25f, 0.3f, 40, 0.035f, 0.05f, 6);
+                leaf.AddComponent<MeshRenderer>().sharedMaterial = LeafMesh.PlantLeafMaterial() ?? light;   // yellow-orange, veined (the pickup keeps the plain yellow)
                 var rib = Prim("Rib" + i, PrimitiveType.Cylinder, parent, armEnd + dirUp * (L * 0.45f), new Vector3(0.05f, L * 0.45f, 0.05f), stem, false);
                 rib.transform.rotation = Quaternion.FromToRotation(Vector3.up, dirUp);
             }

@@ -96,7 +96,7 @@ namespace PlantGame.Player
             IsGliding = true; _glideTime = 0f;
             // the parachute is a big leaf: held overhead by its stem, with the blade arching over the head
             var parent = model != null ? model : transform;
-            _leafVisual = World.LeafMesh.CreateHeld(parent, World.Kit.Mat("M_GlideLeaf") ?? World.Kit.Mat("M_FoliageLight"), World.Kit.Mat("M_FoliageLight") ?? World.Kit.Mat("M_GlideLeaf"));
+            _leafVisual = World.LeafMesh.CreateHeld(parent, World.Kit.Mat("M_FoliageLight") ?? World.Kit.Mat("M_GlideLeaf"));
             _vVel = Mathf.Max(_vVel, -glideFallSpeed);
             return true;
         }

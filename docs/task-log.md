@@ -2,6 +2,13 @@
 
 Long per-task notes live here (keep the boards and task files short). Newest first.
 
+## Glide leaf look: yellow-orange seed plant, veined and quilted open leaf (2026-11-27)
+- User request: the parachute leaf plant's leaves are yellow-orange (the pickup keeps the plain yellow `M_GlideLeaf`), and the open glide leaf had too little texture.
+- `LeafMesh.Build` takes optional `quilt`, `ripple` and `cols`: the blade puffs up between side veins that sweep toward the tip and the margin waves; with the defaults the mesh is the same as before (the pickup asset `Leaf_Pickup` is unchanged). Held leaf: 64 x 17 vertices, quilt 6 cm, ripple 7 cm; plant leaves: 40 x 13, 3.5 cm / 5 cm.
+- `LeafMesh.PlantLeafMaterial` / `HeldLeafMaterial` are runtime copies of `M_GlideLeaf` with a code-made 512 x 256 vein map (`VeinTexture`: centre-to-edge gradient, pale midrib with a soft shadow, side veins matching the mesh relief, a faint net, mottling, darker rim); plant: orange midrib and base to golden-yellow edge, held: the pickup's yellow with a golden midrib. The plant's small leaflets are plain amber (`PlantLeafletMaterial`). No new shader keywords (URP Lit `_BaseMap` + `_EMISSION`, as `M_GlideLeaf`).
+- Pitfall: `Mathf.SmoothStep(a, b, t)` interpolates between a and b; it is not GLSL `smoothstep` (the first texture was all midrib colour). `LeafMesh.Smooth` is the GLSL one.
+- Checked in Level 1 play mode: the plant from the walking view and the held leaf from behind (chase camera) and from the front (`docs/shots/glideleaf_*.png`, local). Console clean. Not checked: a player build, a phone, a real glide.
+
 ## Heart Tree polish: strand seams, pale buds, lower circle (2026-11-25)
 - The seams where the strands met (roots, waist) were not strands crossing: `ShapeMeshes.Tube` builds each ring from world up and switches to world right once the line is within about 18 degrees of vertical, so the near-vertical, twisting strands flipped their ring frames several times and pinched into hard horizontal breaks with a cyan rim line. `Tube` has an opt-in `transport` (parallel-transported frames); the Heart Tree's strands and forks use it and run smooth from the roots through the waist. Left as the default elsewhere: scene builders bake tubes, and a changed default would rewrite their meshes.
 - A fork's tube started as wide as its branch (0.1 m), so its open first ring poked out as a hole: it starts at 0.07 m now, inside the branch.
