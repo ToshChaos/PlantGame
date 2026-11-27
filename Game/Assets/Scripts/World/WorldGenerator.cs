@@ -491,6 +491,7 @@ namespace PlantGame.World
             else if (item.id == "dew_seed") { Scenery.SucculentPatch(root.transform, pos, fruitMat, fruitMesh, rnd); }
             else if (item.id == "parachute_leaf") { Scenery.LeafPlant(root.transform, pos, rnd); }
             else if (item.id == "heat_seed" && fruitMat != null) { Scenery.PumpkinPatch(root.transform, pos, fruitMat, rnd); }
+            else if (item.id == "heart_seed" && fruitMat != null) { Scenery.HeartPatch(root.transform, pos, fruitMat, fruitMesh, rnd); }
             else
             {
                 for (int m = 0; m < 4; m++)
