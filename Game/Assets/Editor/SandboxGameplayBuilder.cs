@@ -81,7 +81,7 @@ namespace PlantGame.Editor
             var st = target.AddComponent<SoilPatch>();
             if (AssetDatabase.LoadAssetAtPath<GameObject>(BridgePrefabBuilder.PrefabPath(1)) == null) BridgePrefabBuilder.Build();
             var bridges = new System.Collections.Generic.List<GameObject>();
-            for (int b = 1; b <= 6; b++) { var bp = AssetDatabase.LoadAssetAtPath<GameObject>(BridgePrefabBuilder.PrefabPath(b)); if (bp != null) bridges.Add(bp); }
+            for (int b = 1; b <= BridgePrefabBuilder.Count; b++) { var bp = AssetDatabase.LoadAssetAtPath<GameObject>(BridgePrefabBuilder.PrefabPath(b)); if (bp != null) bridges.Add(bp); }
             st.plantPrefabs = bridges.ToArray();
             st.growDirection = Vector3.right;
             int interactable = LayerMask.NameToLayer(Layers.InteractableName);

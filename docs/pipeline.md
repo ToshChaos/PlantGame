@@ -27,7 +27,7 @@ Each Blender call is a fresh Python namespace, so re-run the `exec` lines in eve
 Settings the running Blender does not know are dropped with a printed note, so upgrades do not crash the export.
 
 ## Rebuilding the plants
-Every plant kind is rebuilt from its script (`build_all()` bakes six variants into `plants.blend` and saves it); all four kinds live in the one file.
+Every plant kind is rebuilt from its script (`build_all()` bakes its variants into `plants.blend` and saves it: 3 bridges, 3 beanstalks, 3 mushroom patches, 2 collectors, each with its own `STYLES` entry); all four kinds live in the one file. Beanstalks stay 11 m tall and every mushroom patch ends on the same last cap (5.03 m out, 3.6 m up), so any variant fits any gap.
 ```python
 S = '/Users/anton.podkletnov/Projects/PlantGame/Source/Blender/scripts/'
 for f in ('plants_bridge.py', 'plants_ladder.py', 'plants_platform.py', 'plants_collector.py'):
@@ -48,7 +48,7 @@ Then `sync_to_unity.py` and the four `PlantGame > Plants > ... Prefabs` menus. R
 - **Mesh space:** Unity's mesh space is Blender (x, z, y) for the plants (measured from the bounds); data stored for the shader must use that order.
 
 ## Naming
-- Meshes and collections `Type_Name_Variant`, e.g. `Plant_Bridge_03`, `Kit_Terrain_Flat_01`. Plant variants: `Plant_<Bridge|Ladder|Platform|Collector>_<01..06>`; one collection per variant, same name as its main mesh.
+- Meshes and collections `Type_Name_Variant`, e.g. `Plant_Bridge_03`, `Kit_Terrain_Flat_01`. Plant variants: `Plant_<Bridge|Ladder|Platform>_<01..03>`, `Plant_Collector_<01..02>`; one collection per variant, same name as its main mesh.
 - Blender object names are unique per file, so helper objects carry the variant number: `Anchor_03`, `Tip_03`, `Land_03`, `CLIMB_03_<idx>`, `Reservoir_03`, `WaterMin_03`, `WaterMax_03`. The exporter strips the number for the export only (restored afterwards), so Unity sees the contract names `Anchor`, `Tip`, `Land`, `CLIMB_<idx>`, ...
 - `COL_<NN>_<idx>` and `INTERACT_<NN>` keep their number (contract 5.3). Empties must be parented to the main mesh; the mesh pivot sits on `Anchor`.
 

@@ -3,7 +3,7 @@
 In Blender (via MCP execute_blender_code):
     S = '/Users/anton.podkletnov/Projects/PlantGame/Source/Blender/scripts/'
     exec(open(S + 'plants_ladder.py').read())
-    build_all()            # node group, 6 baked variants Plant_Ladder_01..06, saves plants.blend
+    build_all()            # node group, 3 baked variants Plant_Ladder_01..03 (`STYLES`), saves plants.blend
 
 The ladder grows along Blender +Z (= Unity +Y). The player climbs on the Blender -Y side (Unity -Z: the start-island side, contract v2.6),
 so the steps are there; leaves, pods and tendrils grow out to the two flanks and keep that column clear. Blender +Y faces the target island. T51: no top platform; the stalk ends at z = Height right beside the target island's rim and `Land` is 1.9 m in front of the stalk top.
@@ -40,6 +40,19 @@ VINE_EXT = 0.5         # the stalk keeps going this far above the top as a thin 
 TAPER_LEN = 5.0        # the trunk starts narrowing this far below the top
 VINE_R = 0.035         # vine radius at the very tip
 LAND_Y = 1.9           # Land: where the climber steps off, in front of the stalk top (on the target island)
+leaf_shape = _ns['leaf_shape']
+
+# Three beanstalks that differ in build (2026-11-27, user request: 3 clearly different ones instead of 6 near-copies). All are 11 m tall
+# (LevelLayout.LadderHeight), so any of them fits any ladder gap.
+# stalk 'fluted' one fluted, knobbly stalk with two guide vines round it   step 'pad'  leaf pads unrolling from the stalk
+#       'braid'  three stems twisted round each other (no guide vines)          'stub' branch pegs with a knob
+#       'cane'   a straight segmented cane with swollen nodes
+# leaf  'blade' / 'heart' / 'grass' (long arching blades)                  hang 'pods' bean pods, 'bells' blue bell flowers, 'tassels' seed tassels
+STYLES = {
+    1: dict(stalk='fluted', step='pad', leaf='blade', hang='pods'),
+    2: dict(stalk='braid', step='stub', leaf='heart', hang='bells'),
+    3: dict(stalk='cane', step='pad', leaf='grass', hang='tassels'),
+}
 
 
 def _interface(tree):
@@ -62,7 +75,8 @@ def _interface(tree):
         s.max_value = hi
 
 
-def build_group():
+def build_group(style=None):
+    style = style or STYLES[1]
     old = bpy.data.node_groups.get(GROUP)
     if old:
         bpy.data.node_groups.remove(old)
@@ -124,15 +138,33 @@ def build_group():
     flute = b.m('ADD', 1.0, b.m('MULTIPLY', b.m('COSINE', b.m('MULTIPLY', pidx_, math.pi)), 0.12))
     prof = b.make('GeometryNodeSetPosition', {'Geometry': prof, 'Position': b.vm('SCALE', b.make('GeometryNodeInputPosition').outputs[0], flute)})
     fib = b.make('GeometryNodeSetCurveTilt', {'Curve': stalk_path, 'Tilt': b.m('MULTIPLY', zz_, FIBRE_TWIST)})
-    stalk = b.make('GeometryNodeCurveToMesh', {'Curve': fib, 'Profile Curve': prof, 'Scale': taper, 'Fill Caps': True})
-    parts.append(store_part(stalk, 0.0).outputs[0])
+    if style['stalk'] == 'fluted':
+        stalk = b.make('GeometryNodeCurveToMesh', {'Curve': fib, 'Profile Curve': prof, 'Scale': taper, 'Fill Caps': True})
+        parts.append(store_part(stalk, 0.0).outputs[0])
+    elif style['stalk'] == 'braid':
+        # three stems wound round each other (one turn every 2.6 m), each a little over half the trunk's radius, meeting in the vine at the top
+        for i in range(3):
+            ha = b.m('ADD', b.m('MULTIPLY', zz_, math.tau / 2.6), i * math.tau / 3 + 0.4)
+            hr_ = b.m('MULTIPLY', taper, 0.62)
+            hp = b.make('GeometryNodeSetPosition', {'Geometry': stalk_path, 'Offset': b.xyz(b.m('MULTIPLY', b.m('COSINE', ha), hr_), b.m('MULTIPLY', b.m('SINE', ha), hr_), 0)})
+            hp = b.make('GeometryNodeResampleCurve', {'Curve': hp, 'Count': 90}, mode='COUNT')
+            sm = b.make('GeometryNodeCurveToMesh', {'Curve': hp, 'Profile Curve': b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 7, 'Radius': 1.0}),
+                                                    'Scale': b.m('MULTIPLY', taper, 0.58), 'Fill Caps': True})
+            parts.append(store_part(sm, 0.0).outputs[0])
+    else:   # 'cane': smooth round cane, a swollen ring every 0.95 m, straight (the sway is halved in variant_params)
+        node = b.m('ADD', 1.0, b.m('MULTIPLY', 0.22, b.m('POWER', b.m('MAXIMUM', b.m('COSINE', b.m('MULTIPLY', zz_, math.tau / 0.95)), 0.0), 10.0)))
+        cs = b.m('MULTIPLY', b.m('DIVIDE', taper, b.m('MAXIMUM', knots, 1.0)), node)
+        cane = b.make('GeometryNodeResampleCurve', {'Curve': stalk_path, 'Count': 150}, mode='COUNT')   # fine enough for the narrow node rings
+        stalk = b.make('GeometryNodeCurveToMesh', {'Curve': cane, 'Profile Curve': b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 9, 'Radius': 1.0}),
+                                                   'Scale': cs, 'Fill Caps': True})
+        parts.append(store_part(stalk, 0.0).outputs[0])
 
     # ---- two guide vines spiralling round the stalk
     hres = b.make('GeometryNodeResampleCurve', {'Curve': base, 'Count': 64}, mode='COUNT')
     ht = b.make('GeometryNodeSplineParameter').outputs['Factor']
     hz = b.m('MULTIPLY', ht, height)
     circ = b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 5, 'Radius': 0.04})   # five sides shade as a round vine (four read as a square wire)
-    for k in (0.0, math.pi):
+    for k in ((0.0, math.pi) if style['stalk'] == 'fluted' else ()):
         ang = b.m('ADD', b.m('MULTIPLY', hz, twist), k)
         ro = b.m('ADD', rad, 0.09)
         off = b.xyz(b.m('MULTIPLY', b.m('COSINE', ang), ro), b.m('MULTIPLY', b.m('SINE', ang), ro), 0)
@@ -163,18 +195,27 @@ def build_group():
     tree.links.new(padt.outputs['Mesh'], pj_.inputs[0])
     pad = b.make('GeometryNodeMergeByDistance', {'Geometry': pj_, 'Distance': 0.001})
     rung = xform(pad, b.xyz(0, b.m('MULTIPLY', b.m('SUBTRACT', rad, 0.06), -1.0), -0.05))
+    if style['step'] == 'stub':
+        # a branch peg out of the stalk toward the climber, rising a little, with a round knob at its end
+        peg = b.make('GeometryNodeMeshCone', {'Vertices': 7, 'Radius Top': 0.05, 'Radius Bottom': 0.085, 'Depth': 0.62})
+        peg = b.make('GeometryNodeTransform', {'Geometry': peg.outputs['Mesh'], 'Rotation': b.xyz(math.pi / 2 - 0.15, 0, 0), 'Translation': b.xyz(0, -0.31, 0.05)})
+        knob = b.make('GeometryNodeTransform', {'Geometry': b.make('GeometryNodeMeshUVSphere', {'Segments': 8, 'Rings': 5, 'Radius': 0.09}), 'Translation': b.xyz(0, -0.62, 0.1)})
+        kj = b.make('GeometryNodeJoinGeometry')
+        tree.links.new(peg.outputs[0], kj.inputs[0])
+        tree.links.new(knob.outputs[0], kj.inputs[0])
+        rung = xform(kj, b.xyz(0, b.m('MULTIPLY', b.m('SUBTRACT', rad, 0.08), -1.0), 0.0))
     rrot = b.make('FunctionNodeRandomValue', {'Min': (0, 0, -0.2), 'Max': (0, 0, 0.2), 'Seed': b.m('ADD', seed, 7)},
                   data_type='FLOAT_VECTOR')
     ri = b.make('GeometryNodeInstanceOnPoints', {'Points': rpts.outputs['Points'], 'Selection': sel, 'Instance': rung,
                                                  'Rotation': b.en(rrot)})
-    ri = store_part(ri, 0.67, 'INSTANCE')
-    ri = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': ri, 'Name': 'lf', 'Value': 1.0}, data_type='FLOAT', domain='INSTANCE')   # each step unrolls from the stalk like a leaf
+    ri = store_part(ri, 0.67 if style['step'] == 'pad' else 0.34, 'INSTANCE')
+    ri = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': ri, 'Name': 'lf', 'Value': 1.0 if style['step'] == 'pad' else 0.0}, data_type='FLOAT', domain='INSTANCE')   # each leaf-pad step unrolls from the stalk like a leaf
     ri = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': ri, 'Name': 'lpiv', 'Value': b.make('GeometryNodeInputPosition').outputs[0]},
                 data_type='FLOAT_VECTOR', domain='INSTANCE')
     parts.append(ri.outputs[0])
 
     # ---- leaves on the two flanks (the blade is modelled pointing along -Y, `flank_rot` turns it sideways)
-    lcount = b.m('MAXIMUM', b.m('ROUND', b.m('MULTIPLY', height, 1.12)), 1.0)   # user request: 30% fewer leaves (was 1.6 per metre)
+    lcount = b.m('MAXIMUM', b.m('ROUND', b.m('MULTIPLY', height, {'blade': 1.12, 'heart': 0.8, 'grass': 1.5}[style['leaf']])), 1.0)   # user request: 30% fewer leaves (was 1.6 per metre)
     lf = b.make('GeometryNodeFillCurve', {'Curve': b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 12, 'Radius': 0.3})}, mode='N-gons')
     lf = b.make('GeometryNodeSubdivideMesh', {'Mesh': lf, 'Level': 1})
     lf = b.make('GeometryNodeTransform', {'Geometry': lf, 'Scale': b.xyz(0.75, 1.9, 1.0), 'Translation': b.xyz(0, -0.55, 0)})   # T67: long pointed blade, base at the stalk
@@ -183,7 +224,13 @@ def build_group():
     droop = b.m('ADD', b.m('MULTIPLY', b.m('MULTIPLY', ly, ly), -0.35), b.m('MULTIPLY', b.m('MULTIPLY', lx, lx), 1.6))   # drooping tip, cupped sides
     lf = b.make('GeometryNodeSetPosition', {'Geometry': lf, 'Offset': b.xyz(0, 0, droop)})
     lf = two_sided(b, tree, store_sway(b, lf, 1.12))   # the climber looks at the leaves from below; the tip sways, the root stays on the stalk
-    leaf_geo = xform(lf, b.xyz(0, b.m('MULTIPLY', rad, -1.6), 0))
+    if style['leaf'] != 'blade':
+        # bridge leaf shapes point along +Y: turn them to -Y (the flank_rot convention) and size them up for an 11 m stalk
+        lf = b.make('GeometryNodeTransform', {'Geometry': leaf_shape(b, tree, 'broad' if style['leaf'] == 'heart' else 'willow'),
+                                              'Rotation': b.xyz(0, 0, math.pi), 'Scale': (1.6, 1.6, 1.6) if style['leaf'] == 'heart' else (1.9, 1.25, 1.0)})
+        if style['leaf'] == 'grass':
+            lf = b.make('GeometryNodeTransform', {'Geometry': lf, 'Rotation': b.xyz(-0.5, 0, 0)})   # the long blades arch up first
+    leaf_geo = xform(lf, b.xyz(0, b.m('MULTIPLY', rad, -1.6 if style['stalk'] == 'fluted' else -1.2), 0))
     for cnt, geo, pid, smin, smax, sd in ((lcount, leaf_geo, 0.67, 0.7, 1.3, 11),):
         pts = b.make('GeometryNodeCurveToPoints', {'Curve': base, 'Count': cnt}, mode='COUNT')
         rs = b.make('FunctionNodeRandomValue', {'Min': smin, 'Max': smax, 'Seed': b.m('ADD', seed, sd + 5)}, data_type='FLOAT')
@@ -232,6 +279,34 @@ def build_group():
                 tree.links.new(bean.outputs[0], pj.inputs[0])
         return xform(store_sway(b, b.make('GeometryNodeRealizeInstances', {'Geometry': pj}), 0.6), b.xyz(0, b.m('MULTIPLY', rad, -1.2), 0))   # swings from its stem
 
+    if style['hang'] == 'bells':
+        # hanging bell flowers: a curved stem and a mist-blue bell (white rim), swinging from the stem
+        def pod_shape(open_pod):
+            pj = b.make('GeometryNodeJoinGeometry')
+            st_ = b.make('GeometryNodeMeshCylinder', {'Vertices': 5, 'Radius': 0.018, 'Depth': 0.3, 'Side Segments': 1})
+            st_ = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': xform(st_.outputs['Mesh'], b.xyz(0, 0, -0.15)), 'Name': 'part', 'Value': 0.34}, data_type='FLOAT', domain='POINT')
+            tree.links.new(st_.outputs[0], pj.inputs[0])
+            bell = b.make('GeometryNodeMeshCone', {'Vertices': 10, 'Radius Top': 0.05, 'Radius Bottom': 0.15 if open_pod else 0.12, 'Depth': 0.24, 'Side Segments': 2}, fill_type='NONE')
+            bpos = b.make('ShaderNodeSeparateXYZ', {'Vector': b.make('GeometryNodeInputPosition')}).outputs['Z']
+            flare = b.m('ADD', 1.0, b.m('MULTIPLY', b.m('MAXIMUM', b.m('MULTIPLY', bpos, -1.0), 0.0), 2.2))
+            bell = b.make('GeometryNodeSetPosition', {'Geometry': bell.outputs['Mesh'], 'Position': b.vm('MULTIPLY', b.make('GeometryNodeInputPosition').outputs[0], b.xyz(flare, flare, 1.0))})
+            bell = two_sided(b, tree, xform(bell, b.xyz(0, 0, -0.4)))
+            bell = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': bell, 'Name': 'part', 'Value': 0.975}, data_type='FLOAT', domain='POINT')
+            tree.links.new(bell.outputs[0], pj.inputs[0])
+            return xform(store_sway(b, b.make('GeometryNodeRealizeInstances', {'Geometry': pj}), 0.5), b.xyz(0, b.m('MULTIPLY', rad, -1.2), 0))
+    elif style['hang'] == 'tassels':
+        # seed tassels: a drooping thread with a loose cluster of yellow seeds
+        def pod_shape(open_pod):
+            pj = b.make('GeometryNodeJoinGeometry')
+            st_ = b.make('GeometryNodeMeshCylinder', {'Vertices': 4, 'Radius': 0.015, 'Depth': 0.5, 'Side Segments': 1})
+            st_ = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': xform(st_.outputs['Mesh'], b.xyz(0, 0, -0.25)), 'Name': 'part', 'Value': 0.67}, data_type='FLOAT', domain='POINT')
+            tree.links.new(st_.outputs[0], pj.inputs[0])
+            for k, (dx, dy, dz) in enumerate(((0, 0, -0.5), (0.06, 0.03, -0.42), (-0.05, 0.05, -0.38), (0.02, -0.06, -0.33), (-0.04, -0.03, -0.56), (0.05, -0.02, -0.6))[:6 if open_pod else 4]):
+                sd_ = b.make('GeometryNodeMeshUVSphere', {'Segments': 6, 'Rings': 4, 'Radius': 0.06})
+                sd_ = b.make('GeometryNodeTransform', {'Geometry': sd_, 'Scale': (0.8, 0.8, 1.3), 'Translation': (dx, dy, dz)})
+                sd_ = b.make('GeometryNodeStoreNamedAttribute', {'Geometry': sd_, 'Name': 'part', 'Value': 0.8}, data_type='FLOAT', domain='POINT')
+                tree.links.new(sd_.outputs[0], pj.inputs[0])
+            return xform(store_sway(b, b.make('GeometryNodeRealizeInstances', {'Geometry': pj}), 0.6), b.xyz(0, b.m('MULTIPLY', rad, -1.2), 0))
     ppts = b.make('GeometryNodeCurveToPoints', {'Curve': base, 'Count': pcount}, mode='COUNT')
     psz = b.en(b.make('FunctionNodeRandomValue', {'Min': 1.3, 'Max': 1.9, 'Seed': b.m('ADD', seed, 59)}, data_type='FLOAT'))
     pidx = b.make('GeometryNodeInputIndex').outputs[0]
@@ -271,12 +346,17 @@ def build_group():
 
 
 # ---------------------------------------------------------------- variants
+# Twist, StalkRadius, RungSpacing, LeafSize, Sway per variant; every one is 11 m tall (LevelLayout.LadderHeight)
+VARIANTS = {
+    1: (0.75, 0.2, 0.55, 1.1, 0.25),
+    2: (0.75, 0.26, 0.55, 1.0, 0.3),
+    3: (0.75, 0.17, 0.55, 1.0, 0.12),
+}
+
+
 def variant_params(n):
-    r = random.Random(2000 + n)
-    heights = [8.5, 9.5, 11.0, 11.5, 12.0, 12.3]   # T51: taller (variant 3 = 11 m is the generator's LadderHeight)
-    return dict(Seed=n * 13 + 5, Height=heights[(n - 1) % 6], Twist=r.uniform(0.3, 1.2),
-                StalkRadius=r.uniform(0.17, 0.23), RungSpacing=r.uniform(0.48, 0.6),
-                LeafSize=r.uniform(0.7, 1.4), Sway=r.uniform(0.1, 0.4))
+    tw, sr, rs, ls, sw = VARIANTS[n]
+    return dict(Seed=n * 13 + 5, Height=11.0, Twist=tw, StalkRadius=sr, RungSpacing=rs, LeafSize=ls, Sway=sw)
 
 
 def _modifier_obj(name, params):
@@ -323,6 +403,7 @@ def bake_variant(n, offset_x=0.0):
     nn = '%02d' % n
     _clear(name)
     p = variant_params(n)
+    build_group(STYLES[n])   # the group is rebuilt per variant: the stalk, steps, leaves and hanging parts are baked into it
     tmp = _modifier_obj('tmp_' + name, p)
     ev = tmp.evaluated_get(bpy.context.evaluated_depsgraph_get())
     me = bpy.data.meshes.new_from_object(ev)
@@ -366,12 +447,14 @@ def bake_variant(n, offset_x=0.0):
     return main
 
 
-def build_all(count=6, save=True):
-    build_group()
+def build_all(count=3, save=True):
+    for n in range(count + 1, 7):
+        _clear('Plant_Ladder_%02d' % n)   # 2026-11-27: six variants became three
     mains = [bake_variant(i + 1, offset_x=i * 4.0) for i in range(count)]
     old = bpy.data.objects.get('GN_Ladder_Source')
     if old:
         bpy.data.objects.remove(old, do_unlink=True)
+    build_group(STYLES[1])
     src = _modifier_obj('GN_Ladder_Source', variant_params(1))
     src.location = (-5, 0, 0)
     if save:

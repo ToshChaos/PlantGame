@@ -57,6 +57,7 @@ Material:
     - _RimPower: 3
     - _RimStrength: 0.6
     - _ShadeSoftness: 0.15
+    - _StemFibre: 1
     - _Sway: 0.022
     - _TaperAmount: 0.15
     - _TaperLength: 0.08

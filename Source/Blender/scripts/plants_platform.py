@@ -4,7 +4,7 @@ In Blender (via MCP execute_blender_code):
     S = '/Users/anton.podkletnov/Projects/PlantGame/Source/Blender/scripts/'
     exec(open(S + 'pipeline_common.py').read())
     exec(open(S + 'plants_platform.py').read())
-    build_all()            # node group, 6 baked variants Plant_Platform_01..06, jump check, saves plants.blend
+    build_all()            # node group (demo source only), 3 baked variants Plant_Platform_01..03 (`STYLES`), jump check, saves plants.blend
 
 The plant grows along Blender +Z (= Unity +Y) as a fungus patch. The node group lays out N walkable caps (apex at the pad height) that spiral
 outward and upward: pad k at height (k+1)/N * Rise, angle start + k*Twist (+ wobble), radius Reach * (0.25 + 0.75 k/(N-1)). The bake reads
@@ -285,11 +285,24 @@ def jump_check(pads):
 # and a crowd of young mushrooms round the foot (buttons, bells, small open caps).
 # Cap part ids run 0.897 at the centre to 0.945 at the margin (the shader deepens the cap colour below .92 and pales it above), underside .92.
 V3 = mathutils.Vector
-CAPS = {1: ('convex', 'wavy'), 2: ('umbo', 'convex'), 3: ('convex', 'umbo', 'wavy'),
-        4: ('wavy', 'cushion', 'convex'), 5: ('cushion', 'umbo'), 6: ('umbo', 'wavy', 'convex')}
+# Three patches that differ in build (2026-11-27, user request: 3 clearly different mushrooms instead of 6 near-copies). All three end on the
+# same last cap as the old Plant_Platform_03 (5.03 m out, 3.6 m up: LevelLayout reads the tip of the variant it plans with), so any of them
+# fits any platform gap; the steps before it differ.
+# 'toadstool' three slender toadstools from one mat (convex / umbo / wavy caps, hanging rings, warts): the old Plant_Platform_03
+# 'funnel'    four funnel caps (chanterelles) on thick stems fused at the foot, lower steps (0.9 m), no rings or warts
+# 'chain'     one stem from the ground; each next stem branches out of the one before, just under its cap (the toadstools' jumps),
+#             flat cushion caps, no rings or warts: a single branching fungus hanging out over the gap from one foot
+STYLES = {1: 'toadstool', 2: 'funnel', 3: 'chain'}
+CAPS = {1: ('convex', 'umbo', 'wavy'), 2: ('funnel',), 3: ('cushion',)}
+TIP_REACH, TIP_TOP = 5.031, 3.6           # the last cap of every variant (Plant_Platform_03 as the levels were planned with)
+PADS = {
+    1: [dict(dome=True, centre=(0.2929, 1.3055), top=1.2, radius=1.0649), dict(dome=True, centre=(-1.2283, 2.8019), top=2.4, radius=1.0023),
+        dict(dome=True, centre=(-3.2184, 3.8669), top=3.6, radius=1.0446)],
+    2: [dict(dome=False, centre=(1.2, 0.0), top=0.9, radius=0.9), dict(dome=False, centre=(2.4, 1.75), top=1.8, radius=0.85),
+        dict(dome=False, centre=(4.3, 2.4), top=2.7, radius=0.9), dict(dome=False, centre=(TIP_REACH * math.cos(0.088), TIP_REACH * math.sin(0.088)), top=TIP_TOP, radius=0.92)],
+    3: None,                                # the toadstool layout (PADS[1])
+}
 INROLLED = ('convex', 'umbo', 'cushion', 'bell', 'button')
-
-
 def _smooth(a, b, x):
     t = max(0.0, min(1.0, (x - a) / (b - a)))
     return t * t * (3 - 2 * t)
@@ -307,6 +320,8 @@ def cap_profile(shape, u, R):
         return -0.14 * s + 0.03 * s * u * u + 0.08 * s * _smooth(0.65, 1.0, u)
     if shape == 'cushion':                                            # flat top, rounded steep shoulder
         return -0.04 * s - 0.05 * s * u * u - 0.30 * s * _smooth(0.55, 1.0, u) ** 1.4
+    if shape == 'funnel':                                             # chanterelle: a dip in the middle, the margin flaring up, then rolling down
+        return -0.17 * s * (1 - u) ** 1.6 - 0.06 * s * _smooth(0.86, 1.0, u)
     if shape == 'bell':
         return -0.85 * R * u ** 2.4
     if shape == 'button':
@@ -505,6 +520,7 @@ def build_patch(pads, rise, n):
     rng = random.Random(n * 977 + 13)
     bm = bmesh.new()
     P = _Patch(bm, rise)
+    style = STYLES[n]
     shapes = CAPS[n]
     caps = []
     for k, pd in enumerate(pads):
@@ -514,7 +530,7 @@ def build_patch(pads, rise, n):
     feet = []
     for k, c in enumerate(caps):
         R = c['R']
-        rb = 0.09 + 0.09 * R
+        rb = (0.09 + 0.09 * R) * (1.2 if style == 'funnel' else 1.15 if style == 'chain' and k == 0 else 0.9 if style == 'chain' else 1.0)   # chanterelles: thick, fleshy stems; chain: a stout trunk, thinner branches
         us = min(0.42, rb * 1.8 / R)
         zc = cap_profile(c['shape'], us, R) - R / 1.1 * (0.05 + 0.24 * (1 - us) ** 1.1)
         E = V3((c['centre'][0], c['centre'][1], c['top'] + zc + 0.06))
@@ -523,9 +539,16 @@ def build_patch(pads, rise, n):
         for fd in (0.1, 0.22, 0.34):
             for da in (0.0, 0.7, -0.7, 1.4, -1.4, math.pi):
                 f = V3((fd * math.cos(base_ang + da), fd * math.sin(base_ang + da), -0.3))
-                if all((f - g).length > rb + gr + 0.02 for g, gr in feet):
+                if all((f - g).length > (rb + gr) * (0.55 if style == 'funnel' else 1.0) + 0.02 for g, gr in feet):   # funnel: the feet overlap (fused)
                     opts.append(f)
-        best = plan_stem(opts, E, E.z, rb * 1.15, caps, k, [q for s_ in stems for q in s_], rng)
+        H_, others = E.z, [q for s_ in stems for q in s_]
+        if style == 'chain' and k > 0:
+            # branch out of the previous stem, well under its cap (0.6-1.6 m below it), so it clears the cap's rim
+            par = stems[k - 1]
+            opts = [q for q, _ in par if caps[k - 1]['top'] - 1.6 < q.z < caps[k - 1]['top'] - 0.6]
+            H_ = max(0.6, E.z - sum(q.z for q in opts) / max(1, len(opts)))
+            others = [q for s_ in stems[:k - 1] for q in s_]
+        best = plan_stem(opts, E, H_, rb * 1.15, caps, k, others, rng)
         _, foot, p1, p2, hits = best
         c['hits'] = hits
         feet.append((foot, rb))
@@ -545,7 +568,7 @@ def build_patch(pads, rise, n):
         tube(P, pts, radii, 12, 1.0, ellip=rng.uniform(0.88, 1.0), spin=rng.uniform(0, 1))
         stems.append([(pts[i], radii[i]) for i in range(0, len(pts), 2)])
         # hanging ring (annulus) a little under the cap, on most stems: two-sided skirt with a wavy hem
-        if k != len(caps) - 1 or len(caps) == 2:
+        if style == 'toadstool' and (k != len(caps) - 1 or len(caps) == 2):   # (chain and funnel: no rings)
             zr = E.z - 0.32 - 0.1 * R
             i = min(range(len(pts)), key=lambda i: abs(pts[i].z - zr))
             ctr, rr = pts[i], radii[i]
@@ -568,7 +591,7 @@ def build_patch(pads, rise, n):
                         P.face(q, out if outward else -out)
         M = _rot_to(V3((0, 0, 1)))
         cap(P, V3((c['centre'][0], c['centre'][1], c['top'])), M, R, c['shape'], 36, rng, us,
-            shift=rng.uniform(-0.004, 0.004), warts=rng.randint(10, 14))
+            shift=rng.uniform(-0.004, 0.004), warts=rng.randint(10, 14) if style == 'toadstool' else 0)
     # mycelium mat: a low, lumpy white mound over the stem feet, and a few root strands along the ground
     mound = bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=8, radius=0.55)
     ph = [rng.uniform(0, math.tau) for _ in range(3)]
@@ -590,7 +613,7 @@ def build_patch(pads, rise, n):
     kinds = [('button', 0.11, 0.16, 0.10, 0.18), ('button', 0.13, 0.18, 0.14, 0.24), ('bell', 0.16, 0.22, 0.32, 0.5),
              ('bell', 0.14, 0.2, 0.25, 0.4), ('convex', 0.24, 0.34, 0.45, 0.75), ('umbo', 0.2, 0.28, 0.4, 0.6), ('wavy', 0.26, 0.36, 0.5, 0.8)]
     rng.shuffle(kinds)
-    count = 6 if len(caps) == 2 else 5
+    count = 6 if len(caps) == 2 else 5 if style != 'funnel' else 4
     low = [q for s_ in stems for q in s_ if q[0].z < 1.2]
     spots = [V3((-0.45, -0.1, 0)), V3((0.35, 0.15, 0))]
     made = 0
@@ -678,28 +701,14 @@ def bake_variant(n, offset_x=0.0):
     nn = '%02d' % n
     _clear(name)
     p = variant_params(n)
-    tmp = _modifier_obj('tmp_' + name, p)
-    ev = tmp.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    me = bpy.data.meshes.new_from_object(ev)
+    pads = [dict(d) for d in (PADS[n] or PADS[1])]               # fixed layouts (the node group laid out the old six; the last cap is shared now)
+    me, hits = build_patch(pads, TIP_TOP, n)
     me.name = name
-    bpy.data.objects.remove(tmp, do_unlink=True)
     coll = bpy.data.collections.new(name)
     bpy.context.scene.collection.children.link(coll)
     main = bpy.data.objects.new(name, me)
     coll.objects.link(main)
     main.location = (offset_x, 0, 0)
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    closed = [f for f in bm.faces if all(len(e.link_faces) == 2 for e in f.edges)]
-    bmesh.ops.recalc_face_normals(bm, faces=closed)
-    bm.to_mesh(me)
-    bm.free()
-    pads = pad_info(me)                                 # the node group's caps only give the layout: the visible patch is rebuilt
-    me2, hits = build_patch(pads, p['RiseTotal'], n)
-    main.data = me2
-    bpy.data.meshes.remove(me)
-    me = me2
-    me.name = name
     me.materials.append(bpy.data.materials[MAT])
     shade_by_angle(me)
     mk = lambda nm, loc: _empty(nm, loc, main, coll)
@@ -713,13 +722,15 @@ def bake_variant(n, offset_x=0.0):
         d = 2 * pd['radius'] * 0.92
         _box('COL_%s_%d@P' % (nn, k), (pd['centre'][0], pd['centre'][1], pd['top'] - (0.14 if pd['dome'] else DISH * 0.55 + 0.1)), (d, d, 0.2), main, coll)   # dish: top halfway down the dish; dome: just under the apex
     main['kind'] = 'Platform'
-    main['pads'] = json.dumps(pads)
+    main['pads'] = json.dumps([{k: v for k, v in d.items() if k in ('dome', 'centre', 'top', 'radius')} for d in pads])
     main['stem_hits'] = str(hits)
     main['params'] = str({k: round(v, 3) for k, v in p.items()})
     return main
 
 
-def build_all(count=6, save=True):
+def build_all(count=3, save=True):
+    for n in range(count + 1, 7):
+        _clear('Plant_Platform_%02d' % n)   # 2026-11-27: six variants became three
     build_group()
     mains = [bake_variant(i + 1, offset_x=i * 14.0) for i in range(count)]
     reports = {}

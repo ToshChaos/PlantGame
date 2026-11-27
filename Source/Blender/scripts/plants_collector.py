@@ -1,10 +1,10 @@
-"""T28: procedural Water Collector plant (agave / tank bromeliad) + 6 baked variants Plant_Collector_01..06.
+"""T28: procedural Water Collector plant (agave / tank bromeliad) + 2 baked variants Plant_Collector_01..02 (agave, century plant).
 
 In Blender (via MCP execute_blender_code):
     S = '/Users/anton.podkletnov/Projects/PlantGame/Source/Blender/scripts/'
     exec(open(S + 'pipeline_common.py').read())
     exec(open(S + 'plants_collector.py').read())
-    build_all()            # 6 variants, validation-ready, saves plants.blend; then export_collections([...Plant_Collector_NN...])
+    build_all()            # 2 variants, validation-ready, saves plants.blend; then export_collections([...Plant_Collector_NN...])
 
 Deviation from the task text: built with bmesh from per-seed parameters instead of a Geometry Nodes group (faster to iterate; the
 variants are still fully procedural and deterministic per seed). Each variant (2026-11-25, user request: leaves all the way from the
@@ -31,14 +31,13 @@ make_material = _ns['make_material']
 _empty = _ns['_empty']
 MAT = _ns['MAT']
 
-# Height, BowlRadius, PetalCount, Curl, Leaves, StemRadius
+# Height, BowlRadius, PetalCount, Curl, Leaves, StemRadius, Style. Two collectors, both teal agaves (art bible), that differ in build
+# (2026-11-27, user request: 2 instead of 6 near-copies): 'agave' the low basin in four tiers of thick pointed leaves, green outside and
+# teal inside; 'century' an all-teal century plant: a dense ball of long narrow sword leaves round the basin and a tall flowering mast
+# beside it with glowing flower clusters on short side branches.
 VARIANTS = [
-    (2.0, 0.80, 6, 0.50, 5, 0.13),
-    (2.4, 0.70, 7, 0.65, 4, 0.12),
-    (1.8, 0.90, 5, 0.40, 6, 0.15),
-    (2.6, 0.75, 8, 0.55, 5, 0.12),
-    (2.1, 0.85, 6, 0.70, 4, 0.14),
-    (2.3, 0.78, 7, 0.45, 6, 0.13),
+    (2.0, 0.80, 6, 0.50, 5, 0.13, 'agave'),
+    (2.3, 0.72, 7, 0.50, 6, 0.13, 'century'),
 ]
 SEG = 24
 UNROLL_AT = (0.03, 0.10, 0.18, 0.26)   # growth_t at which each leaf tier (outer to inner) starts to unroll (M_CollectorGrow: _UnfurlWindow 0.4)
@@ -46,8 +45,8 @@ RES_BOTTOM, RES_TOP = 0.45, 0.9     # Reservoir radius at WaterMin / WaterMax, a
 
 
 def variant_params(n):
-    h, br, pc, curl, leaves, sr = VARIANTS[(n - 1) % len(VARIANTS)]
-    return dict(Seed=n * 13 + 5, Height=h, BowlRadius=br, PetalCount=pc, Curl=curl, Leaves=leaves, StemRadius=sr)
+    h, br, pc, curl, leaves, sr, style = VARIANTS[(n - 1) % len(VARIANTS)]
+    return dict(Seed=n * 13 + 5, Height=h, BowlRadius=br, PetalCount=pc, Curl=curl, Leaves=leaves, StemRadius=sr, Style=style)
 
 
 class _Mesh:
@@ -147,12 +146,49 @@ def _build(p):
         (PC + 2, 0.75 * R, zb + 0.15 * bowl_h, 0.5 * H + 0.15, 0.36 * H / 2.2, 26.0, 50.0, 0.92, 0.12),   # these two tiers overlap round the basin and hide its wall,
         (PC, 0.95 * R, zb + 0.45 * bowl_h, 0.42 * H, 0.30 * H / 2.2, 18.0, 38.0, 0.92, 0.0),              # like the tank of a bromeliad, and open like a vase so the water shows from above
     )   # every leaf starts outside the water volume (Reservoir: 0.45 R at WaterMin, 0.9 R at WaterMax) and leans outward from there
+    century = p.get('Style') == 'century'
+    if century:   # long, narrow, straight sword leaves, all teal, radiating into a ball round the basin
+        tiers = (
+            (NL + 9, 0.25 * R, 0.05, 0.62 * H, 0.17 * H / 2.2, 62.0, 74.0, 0.92, 0.25),
+            (PC + 5, 0.4 * R, 0.18, 0.62 * H, 0.16 * H / 2.2, 38.0, 50.0, 0.92, 0.15),
+            (PC + 3, 0.8 * R, zb + 0.2 * bowl_h, 0.5 * H, 0.15 * H / 2.2, 20.0, 30.0, 0.92, 0.05),
+            (PC, 0.97 * R, zb + 0.5 * bowl_h, 0.38 * H, 0.13 * H / 2.2, 10.0, 18.0, 0.92, 0.0),
+        )
     unroll_rnd = random.Random(p['Seed'] + 101)   # its own stream, so the leaf shapes stay as they were
     for ti, (n_, r0, z0, L, W_, a0, a1, part, sway) in enumerate(tiers):
         for k in range(n_):
             ang = (k + 0.5 * (ti % 2)) / n_ * math.tau + rnd.uniform(-0.1, 0.1)
             unroll = UNROLL_AT[ti] + unroll_rnd.uniform(0.0, 0.05)   # outer tiers unroll first, the teal heart last
             agave_leaf(ang, r0, z0, L * rnd.uniform(0.9, 1.08), W_ * rnd.uniform(0.9, 1.1), a0 + rnd.uniform(-5, 5), a1 + rnd.uniform(-5, 6), 0.42, part, sway, unroll)
+    if century:
+        # the flowering mast: rises from the rim's edge, leaning a little out, 2.6 m above the basin; short side branches near the top end in
+        # clusters of glowing buds (dew-dot colour)
+        ma = rnd.uniform(0, math.tau)
+        mc, ms = math.cos(ma), math.sin(ma)
+        base = (cx + mc * R * 0.92, cy + ms * R * 0.92, zb + 0.3 * bowl_h)
+        mast = lambda t: (base[0] + mc * 0.35 * t * t, base[1] + ms * 0.35 * t * t, base[2] + 2.9 * t)
+        rs = []
+        for i in range(10):
+            t = i / 9
+            x, y, z = mast(t)
+            rs.append(m.ring((x, y), 0.075 - 0.045 * t, z, 0.67, seg=6))
+        for a_, b_ in zip(rs, rs[1:]):
+            m.bridge(a_, b_, seg=6)
+        m.cap(rs[-1])
+        for j in range(5):
+            t = 0.6 + 0.08 * j
+            x, y, z = mast(t)
+            ba = ma + j * 2.4
+            bx, by, bz = x + math.cos(ba) * 0.35, y + math.sin(ba) * 0.35, z + 0.18
+            r0, r1 = m.ring((x, y), 0.025, z, 0.67, seg=4), m.ring((bx, by), 0.015, bz, 0.67, seg=4)
+            m.bridge(r0, r1, seg=4)
+            for q in range(4):
+                d = 0.07
+                px, py, pz = bx + rnd.uniform(-0.08, 0.08), by + rnd.uniform(-0.08, 0.08), bz + rnd.uniform(0.0, 0.12)
+                v = [m.add((px + d, py, pz), 0.8), m.add((px - d, py, pz), 0.8), m.add((px, py + d, pz), 0.8),
+                     m.add((px, py - d, pz), 0.8), m.add((px, py, pz + d), 0.8), m.add((px, py, pz - d), 0.8)]
+                for a, b, c_ in ((0, 2, 4), (2, 1, 4), (1, 3, 4), (3, 0, 4), (2, 0, 5), (1, 2, 5), (3, 1, 5), (0, 3, 5)):
+                    m.f.append((v[a], v[b], v[c_]))
     top = max(v[2] for v in m.v)
     # ---- dew dots on the rim: little octahedra, cyan accent
     for k in range(8):
@@ -255,7 +291,9 @@ def bake_variant(n, offset_x=0.0):
     return main
 
 
-def build_all(count=6, save=True):
+def build_all(count=2, save=True):
+    for n in range(count + 1, 7):
+        _clear('Plant_Collector_%02d' % n)   # 2026-11-27: six variants became two
     mains = [bake_variant(i + 1, offset_x=i * 6.0 - 14.0) for i in range(count)]
     reports = {}
     for mn in mains:

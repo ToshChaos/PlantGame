@@ -13,6 +13,7 @@ namespace PlantGame.Editor
     /// </summary>
     public static class PlatformPrefabBuilder
     {
+        public const int Count = 3;   // Plant_Platform_01..03, all with the same last cap (5.03 m out, 3.6 m up)
         public static string PrefabPath(int n) => $"{BridgePrefabBuilder.PrefabDir}/Plant_Platform_{n:00}.prefab";
 
         [MenuItem("PlantGame/Plants/Platform Prefabs", false, 22)]
@@ -23,7 +24,7 @@ namespace PlantGame.Editor
             var mat = AssetDatabase.LoadAssetAtPath<Material>(MaterialBuilder.Dir + "/M_BridgeGrow.mat");
             if (mat == null) { BridgePrefabBuilder.Build(); mat = AssetDatabase.LoadAssetAtPath<Material>(MaterialBuilder.Dir + "/M_BridgeGrow.mat"); }
             int layer = LayerMask.NameToLayer(Layers.PlantName);
-            for (int n = 1; n <= 6; n++)
+            for (int n = 1; n <= Count; n++)
             {
                 var fbx = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Art/Models/Plants/Plant_Platform_{n:00}.fbx");
                 if (fbx == null) { Debug.LogWarning($"[PlantGame] missing Plant_Platform_{n:00}.fbx (sync from Blender first)"); continue; }

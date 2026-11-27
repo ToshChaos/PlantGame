@@ -13,6 +13,7 @@ namespace PlantGame.Editor
     /// </summary>
     public static class CollectorPrefabBuilder
     {
+        public const int Count = 2;   // Plant_Collector_01 (agave), 02 (pitcher)
         public static string PrefabPath(int n) => $"{BridgePrefabBuilder.PrefabDir}/Plant_Collector_{n:00}.prefab";
 
         [MenuItem("PlantGame/Plants/Collector Prefabs", false, 23)]
@@ -34,7 +35,7 @@ namespace PlantGame.Editor
             EditorUtility.SetDirty(mat);
 
             int plantLayer = LayerMask.NameToLayer(Layers.PlantName), interact = LayerMask.NameToLayer(Layers.InteractableName);
-            for (int n = 1; n <= 6; n++)
+            for (int n = 1; n <= Count; n++)
             {
                 var fbx = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Art/Models/Plants/Plant_Collector_{n:00}.fbx");
                 if (fbx == null) { Debug.LogWarning($"[PlantGame] missing Plant_Collector_{n:00}.fbx (sync from Blender first)"); continue; }

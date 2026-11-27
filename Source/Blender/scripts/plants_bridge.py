@@ -3,7 +3,7 @@
 In Blender (via MCP execute_blender_code):
     S = '/Users/anton.podkletnov/Projects/PlantGame/Source/Blender/scripts/'
     exec(open(S + 'plants_bridge.py').read())
-    build_all()            # node group, preview material, 6 baked variants Plant_Bridge_01..06, saves plants.blend
+    build_all()            # node group, preview material, 3 baked variants Plant_Bridge_01..03, saves plants.blend
 
 The bridge grows along Blender +Y (straight in Y, arc in Z, lateral wobble in X), starts at the origin (Anchor).
 growth_t (vertex colour attribute): R = growth 0..1 (= y / Length, monotonic), G = part id (.1 deck strands, .12 slats: the light walking surface;
@@ -13,7 +13,7 @@ A = flower opening (the growth_t of the flower's centre, < 1; 1 = not a flower).
 The handrail leaves carry their root the same way, with 1 + the root's growth_t in `UVPivotY`.y, so the shader unrolls each one from its
 root once the growth front has reached it (0 on everything else; the sprout's leaves are already out at planting).
 Palette lookup by G happens in the shader (M_PlantGrow); the Blender preview material M_Bridge_Preview mirrors it.
-Each variant has its own leaf and flower shape (`STYLES`), so the six bridges differ in silhouette, not only in size.
+Each variant has its own deck, rail, leaf and flower (`STYLES`), so the three bridges differ in build, not only in size.
 """
 import math
 import random
@@ -29,15 +29,19 @@ FINE_STEP = 0.25        # the twisting vines (deck wraps, edge braids) sample th
 FLOWER_START_CLEAR = 3.0   # user request: no flowers on the first 3 m of the rails (the start, with the sprout vines, was crowded)
 FLOWER_OPEN_MAX = 0.99   # vertex colour A of a flower never reaches 1 (1 = not a flower)
 
-# per-variant silhouette: leaf shape and flower shape (see leaf_shape / flower_spec)
+# Three bridges that differ in build, not only in size (2026-11-27, user request: 3 clearly different bridges instead of 6 near-copies):
+# deck  'woven'    three braided strands, two zig-zag wraps and woven slats
+#       'leafwalk' one thick twisted vine carrying overlapping round leaf pads (shingled like scales)
+#       'rungs'    two twisted side vines with round branch rungs across, like a rope ladder laid flat
+# rail  'hand'     handrail at 0.85 m with two twisting strands along the deck edge
+#       'loops'    a garland: posts every 1.8 m, the rail sagging between them
+#       'spirals'  no rail: a thick edge vine with tall curling tendrils; the leaves hang under the deck like a curtain
 STYLES = {
-    1: dict(leaf='blade', flower='classic'),
-    2: dict(leaf='clover', flower='daisy'),
-    3: dict(leaf='broad', flower='cup'),
-    4: dict(leaf='willow', flower='star'),
-    5: dict(leaf='broad', flower='daisy'),
-    6: dict(leaf='clover', flower='star'),
+    1: dict(leaf='blade', flower='classic', deck='woven', rail='hand'),
+    2: dict(leaf='broad', flower='daisy', deck='leafwalk', rail='loops'),
+    3: dict(leaf='willow', flower='star', deck='rungs', rail='spirals'),
 }
+GARLAND = 1.8           # 'loops' rail: post spacing (m)
 
 
 # ---------------------------------------------------------------- node helpers
@@ -225,7 +229,7 @@ def make_material():
     sep = nt.nodes.new('ShaderNodeSeparateColor')
     ramp = nt.nodes.new('ShaderNodeValToRGB')
     ramp.color_ramp.interpolation = 'CONSTANT'
-    cols = [(0.0, '#2F7D4F'), (0.05, '#A1D3AA'), (0.17, '#5DB46B'), (0.5, '#9BE0A8'), (0.72, '#F2C84B'), (0.88, '#578EC1'), (0.97, '#F4F8F6')]   # 0.05-0.17 light walking surface (bridge deck), 0.72-0.88 yellow flowers, 0.88-0.97 blue mushroom caps (platform)
+    cols = [(0.0, '#2F7D4F'), (0.05, '#A1D3AA'), (0.17, '#5DB46B'), (0.5, '#9BE0A8'), (0.72, '#F2C84B'), (0.88, '#D97670'), (0.97, '#F4F8F6')]   # 0.05-0.17 light walking surface (bridge deck), 0.72-0.88 yellow flowers, 0.88-0.97 pale red mushroom caps (platform)
     el = ramp.color_ramp.elements
     el[0].position, el[1].position = cols[0][0], cols[-1][0]
     for p, _ in cols[1:-1]:
@@ -294,61 +298,140 @@ def build_group(style=None):
         return b.make('GeometryNodeStoreNamedAttribute', {'Geometry': geo, 'Name': 'part', 'Value': value},
                       data_type='FLOAT', domain=domain)
 
-    # ---- deck: a braid of fat vine strands running along the path (no solid slab; the collision proxies are added at bake time)
-    strand_circ = b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 6, 'Radius': 0.15})
-    wrap_circ = b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 6, 'Radius': 0.09})   # six sides: with smooth shading it reads as a round vine (four looked like a square beam)
-    deck_parts = []
-    ph_d = b.m('MULTIPLY', t, b.m('MULTIPLY', length, 1.5))   # slow braid
-    n_str = 3   # user request: one fewer main vine (was 4)
-    for k in range(n_str):
-        lat0 = (k / (n_str - 1) - 0.5) * 0.78                  # fraction of the width
-        ang = b.m('ADD', ph_d, k * 1.9)
-        offs = b.vm('ADD', b.vm('SCALE', side, b.m('ADD', b.m('MULTIPLY', width, lat0), b.m('MULTIPLY', b.m('SINE', ang), 0.1))),
-                    b.vm('SCALE', up, b.m('ADD', -0.13, b.m('MULTIPLY', b.m('COSINE', ang), 0.045))))
-        sp = b.make('GeometryNodeSetPosition', {'Geometry': base, 'Offset': offs})
-        sm = b.make('GeometryNodeCurveToMesh', {'Curve': sp, 'Profile Curve': strand_circ, 'Fill Caps': True})
-        deck_parts.append(store_part(sm, 0.1).outputs[0])   # walking surface: light (art bible: walkable light against the drop)
-    # two thin vines that zig-zag across the whole width, weaving over and under the strands
-    for k in (0.0, math.pi):
-        ang = b.m('ADD', b.m('MULTIPLY', t, b.m('MULTIPLY', length, 2.2)), k)
-        offs = b.vm('ADD', b.vm('SCALE', side, b.m('MULTIPLY', b.m('MULTIPLY', width, 0.5), b.m('SINE', ang))),
-                    b.vm('SCALE', up, b.m('ADD', -0.06, b.m('MULTIPLY', b.m('COSINE', b.m('MULTIPLY', ang, 2.0)), 0.07))))
-        wp = b.make('GeometryNodeSetPosition', {'Geometry': base_f, 'Offset': offs})
-        wm = b.make('GeometryNodeCurveToMesh', {'Curve': wp, 'Profile Curve': wrap_circ, 'Fill Caps': True})
-        deck_parts.append(store_part(wm, 0.34).outputs[0])
-    deck = b.make('GeometryNodeJoinGeometry')
-    for dpart in deck_parts:
-        tree.links.new(dpart, deck.inputs[0])
+    def tube(curve, radius, res=6):
+        return b.make('GeometryNodeCurveToMesh', {'Curve': curve, 'Profile Curve': b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': res, 'Radius': radius}),
+                                                  'Fill Caps': True})   # capped: an open end shows the inside as a hole
 
-    # ---- woven slats across the deck (vine bundles), every ~0.45 m, sitting just above the path (was every 0.9 m: the deck read as a net)
-    rib_pts = b.make('GeometryNodeCurveToPoints', {'Curve': base, 'Count': b.m('MAXIMUM', b.m('ROUND', b.m('DIVIDE', length, 0.45)), 4.0)}, mode='COUNT')
-    rib_geo = b.make('GeometryNodeMeshCube', {'Size': b.xyz(b.m('MULTIPLY', width, 0.98), 0.16, 0.05)})
-    rib_rot = b.make('FunctionNodeRandomValue', {'Min': (0, 0, -0.18), 'Max': (0, 0, 0.18), 'Seed': b.m('ADD', seed, 41)}, data_type='FLOAT_VECTOR')
-    ribs = b.make('GeometryNodeInstanceOnPoints', {'Points': rib_pts.outputs['Points'], 'Instance': rib_geo, 'Rotation': b.en(rib_rot)})
-    ribs = store_part(ribs, 0.12, 'INSTANCE')   # walking surface too, but not part of the collider centreline (see bake_variant)
+    def along(curve, offs):
+        return b.make('GeometryNodeSetPosition', {'Geometry': curve, 'Offset': offs})
 
-    # ---- rails and braided strands, both sides
-    circ = b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 5, 'Radius': 0.045})
-    circ_thin = b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 6, 'Radius': 0.075})
-    parts = [deck.outputs[0], ribs.outputs[0]]
+    def on_path(spacing, geo, rot_seed, yaw, part, mn=4.0):
+        pts = b.make('GeometryNodeCurveToPoints', {'Curve': base, 'Count': b.m('MAXIMUM', b.m('ROUND', b.m('DIVIDE', length, spacing)), mn)}, mode='COUNT')
+        rot = b.make('FunctionNodeRandomValue', {'Min': (0, 0, -yaw), 'Max': (0, 0, yaw), 'Seed': b.m('ADD', seed, rot_seed)}, data_type='FLOAT_VECTOR')
+        ins = b.make('GeometryNodeInstanceOnPoints', {'Points': pts.outputs['Points'], 'Instance': geo, 'Rotation': b.en(rot)})
+        return ins.outputs[0] if part is None else store_part(ins, part, 'INSTANCE').outputs[0]   # None: the instance stores its own parts
+
+    # ---- deck (no solid slab; the collision proxies are added at bake time from the part .1 vines, whose centre sits 0.13 m under the path)
+    parts = []
+    if style['deck'] == 'woven':
+        ph_d = b.m('MULTIPLY', t, b.m('MULTIPLY', length, 1.5))   # slow braid
+        n_str = 3   # user request: one fewer main vine (was 4)
+        for k in range(n_str):
+            lat0 = (k / (n_str - 1) - 0.5) * 0.78                  # fraction of the width
+            ang = b.m('ADD', ph_d, k * 1.9)
+            offs = b.vm('ADD', b.vm('SCALE', side, b.m('ADD', b.m('MULTIPLY', width, lat0), b.m('MULTIPLY', b.m('SINE', ang), 0.1))),
+                        b.vm('SCALE', up, b.m('ADD', -0.13, b.m('MULTIPLY', b.m('COSINE', ang), 0.045))))
+            parts.append(store_part(tube(along(base, offs), 0.15), 0.1).outputs[0])   # walking surface: light (art bible: walkable light against the drop)
+        # two thin vines that zig-zag across the whole width, weaving over and under the strands
+        for k in (0.0, math.pi):
+            ang = b.m('ADD', b.m('MULTIPLY', t, b.m('MULTIPLY', length, 2.2)), k)
+            offs = b.vm('ADD', b.vm('SCALE', side, b.m('MULTIPLY', b.m('MULTIPLY', width, 0.5), b.m('SINE', ang))),
+                        b.vm('SCALE', up, b.m('ADD', -0.06, b.m('MULTIPLY', b.m('COSINE', b.m('MULTIPLY', ang, 2.0)), 0.07))))
+            parts.append(store_part(tube(along(base_f, offs), 0.09), 0.34).outputs[0])   # six sides: smooth-shaded it reads as a round vine
+        # woven slats across the deck (vine bundles), every ~0.45 m, just above the path; walking surface too, but not the collider centreline
+        parts.append(on_path(0.45, b.make('GeometryNodeMeshCube', {'Size': b.xyz(b.m('MULTIPLY', width, 0.98), 0.16, 0.05)}), 41, 0.18, 0.12))
+    elif style['deck'] == 'leafwalk':
+        # one thick spine vine under the middle, two thin vines winding round it
+        parts.append(store_part(tube(along(base, b.vm('SCALE', up, -0.15)), 0.14, 7), 0.1).outputs[0])
+        for k in (0.0, math.pi):
+            ang = b.m('ADD', b.m('MULTIPLY', t, b.m('MULTIPLY', length, 3.0)), k)
+            offs = b.vm('ADD', b.vm('SCALE', side, b.m('MULTIPLY', b.m('COSINE', ang), 0.17)), b.vm('SCALE', up, b.m('ADD', -0.15, b.m('MULTIPLY', b.m('SINE', ang), 0.17))))
+            parts.append(store_part(tube(along(base_f, offs), 0.05, 5), 0.34).outputs[0])
+        # the walkway: big round leaf pads laid across the spine, overlapping like scales (each tilted up a little at its far end), a midrib ridge
+        pad = b.make('GeometryNodeFillCurve', {'Curve': b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 14, 'Radius': 1.0})}, mode='N-gons')
+        pad = b.make('GeometryNodeSubdivideMesh', {'Mesh': pad, 'Level': 1})
+        pq = b.make('ShaderNodeSeparateXYZ', {'Vector': b.make('GeometryNodeInputPosition')})
+        qx, qy = pq.outputs['X'], pq.outputs['Y']
+        hw = b.m('MULTIPLY', width, 0.56)
+        pz = b.m('ADD', b.m('MULTIPLY', b.m('MULTIPLY', qx, qx), 0.09), b.m('MULTIPLY', b.m('ADD', qy, 1.0), 0.035))   # cupped sides, far end lifted
+        pz = b.m('SUBTRACT', pz, b.m('MULTIPLY', 0.03, b.m('MAXIMUM', b.m('SUBTRACT', 1.0, b.m('MULTIPLY', b.m('ABSOLUTE', qx), 9.0)), 0.0)))   # the midrib groove
+        pad = b.make('GeometryNodeSetPosition', {'Geometry': pad, 'Position': b.xyz(b.m('MULTIPLY', qx, hw), b.m('MULTIPLY', qy, 0.5), b.m('SUBTRACT', pz, 0.02))})
+        parts.append(on_path(0.62, two_sided(b, tree, pad), 43, 0.22, 0.12))
+        # two vines run along the pad edges, threading over and under the pads, so the walkway reads as leaves tied onto vines
+        for sgn in (-1.0, 1.0):
+            yy = b.m('MULTIPLY', t, length)
+            weave = b.m('MULTIPLY', b.m('SINE', b.m('ADD', b.m('MULTIPLY', yy, math.pi / 0.62), 0.0 if sgn < 0 else math.pi / 2)), 0.05)
+            offs = b.vm('ADD', b.vm('SCALE', side, b.m('MULTIPLY', width, 0.47 * sgn)), b.vm('SCALE', up, b.m('ADD', 0.0, weave)))
+            parts.append(store_part(tube(along(base_f, offs), 0.045, 4), 0.34).outputs[0])
+    else:   # 'rungs'
+        for sgn in (-1.0, 1.0):
+            ang = b.m('ADD', b.m('MULTIPLY', t, b.m('MULTIPLY', length, 1.2)), 0.0 if sgn < 0 else 2.0)
+            offs = b.vm('ADD', b.vm('SCALE', side, b.m('ADD', b.m('MULTIPLY', width, 0.42 * sgn), b.m('MULTIPLY', b.m('SINE', ang), 0.05))),
+                        b.vm('SCALE', up, b.m('ADD', -0.13, b.m('MULTIPLY', b.m('COSINE', ang), 0.03))))
+            parts.append(store_part(tube(along(base, offs), 0.12, 7), 0.1).outputs[0])
+            # a thin vine spiralling round each side vine binds the rungs on
+            ang2 = b.m('MULTIPLY', t, b.m('MULTIPLY', length, 4.5))
+            offs2 = b.vm('ADD', offs, b.vm('ADD', b.vm('SCALE', side, b.m('MULTIPLY', b.m('COSINE', ang2), 0.14)), b.vm('SCALE', up, b.m('MULTIPLY', b.m('SINE', ang2), 0.14))))
+            parts.append(store_part(tube(along(base_f, offs2), 0.035, 3), 0.34).outputs[0])
+        # vine rungs every 0.36 m (light walking surface): a wavy vine slung across between the side vines, thinner at its ends,
+        # with a thin strand twisting round it (user request: the bridges keep the vine look, no straight poles)
+        rl = b.make('GeometryNodeCurvePrimitiveLine', {'Start': b.xyz(b.m('MULTIPLY', width, -0.47), 0, 0), 'End': b.xyz(b.m('MULTIPLY', width, 0.47), 0, 0)})
+        rl = b.make('GeometryNodeResampleCurve', {'Curve': rl, 'Count': 8}, mode='COUNT')
+        ru = b.m('SUBTRACT', b.m('MULTIPLY', b.make('GeometryNodeSplineParameter').outputs['Factor'], 2.0), 1.0)   # -1 .. 1 across
+        rc = b.make('GeometryNodeSetPosition', {'Geometry': rl, 'Offset': b.xyz(0, b.m('MULTIPLY', b.m('SINE', b.m('MULTIPLY', ru, 4.0)), 0.035),
+                                                                                      b.m('SUBTRACT', b.m('MULTIPLY', b.m('MULTIPLY', ru, ru), 0.07), 0.1))})
+        rmain = b.make('GeometryNodeCurveToMesh', {'Curve': rc, 'Profile Curve': b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 5, 'Radius': 0.065}),
+                                                   'Scale': b.m('SUBTRACT', 1.0, b.m('MULTIPLY', b.m('ABSOLUTE', ru), 0.35)), 'Fill Caps': True})
+        rmain = store_part(rmain, 0.12)
+        ru2 = b.m('SUBTRACT', b.m('MULTIPLY', b.make('GeometryNodeSplineParameter').outputs['Factor'], 2.0), 1.0)
+        rw = b.m('MULTIPLY', ru2, 9.0)
+        rs2 = b.make('GeometryNodeSetPosition', {'Geometry': b.make('GeometryNodeResampleCurve', {'Curve': rc, 'Count': 14}, mode='COUNT'),
+                                                 'Offset': b.xyz(0, b.m('MULTIPLY', b.m('COSINE', rw), 0.07), b.m('MULTIPLY', b.m('SINE', rw), 0.07))})
+        rstr = store_part(tube(rs2, 0.022, 3), 0.34)
+        rj = b.make('GeometryNodeJoinGeometry')
+        tree.links.new(rmain.outputs[0], rj.inputs[0])
+        tree.links.new(rstr.outputs[0], rj.inputs[0])
+        parts.append(on_path(0.4, rj, 47, 0.1, None))
+
+    # ---- rails, both sides (`rails`: the curves leaves and flowers grow on)
     rails = []
-    ph = b.m('MULTIPLY', t, b.m('MULTIPLY', length, 2.6))  # braid phase (tighter twist: reads as woven vines)
     for sgn in (-1.0, 1.0):
         edge = b.vm('SCALE', side, b.m('MULTIPLY', width, 0.5 * sgn))
-        # handrail
-        off = b.vm('ADD', edge, b.vm('SCALE', up, 0.85))
-        hr = b.make('GeometryNodeSetPosition', {'Geometry': base, 'Offset': off})
-        rails.append(hr)
-        m = b.make('GeometryNodeCurveToMesh', {'Curve': hr, 'Profile Curve': circ, 'Fill Caps': True})   # capped: an open end shows the inside as a hole
-        parts.append(store_part(m, 0.34).outputs[0])
-        # two twisting strands at the deck edge
-        for k in (0.0, math.pi):
-            ang = b.m('ADD', ph, k)
-            wob = b.vm('ADD', b.vm('SCALE', side, b.m('MULTIPLY', b.m('COSINE', ang), 0.15)),
-                       b.vm('SCALE', up, b.m('MULTIPLY', b.m('SINE', ang), 0.15)))
-            st = b.make('GeometryNodeSetPosition', {'Geometry': base_f, 'Offset': b.vm('ADD', edge, wob)})
-            m = b.make('GeometryNodeCurveToMesh', {'Curve': st, 'Profile Curve': circ_thin, 'Fill Caps': True})
-            parts.append(store_part(m, 0.34).outputs[0])
+        if style['rail'] == 'hand':
+            hr = along(base, b.vm('ADD', edge, b.vm('SCALE', up, 0.85)))
+            rails.append(hr)
+            parts.append(store_part(tube(hr, 0.045, 5), 0.34).outputs[0])
+            ph = b.m('MULTIPLY', t, b.m('MULTIPLY', length, 2.6))  # braid phase (tighter twist: reads as woven vines)
+            for k in (0.0, math.pi):   # two twisting strands at the deck edge
+                ang = b.m('ADD', ph, k)
+                wob = b.vm('ADD', b.vm('SCALE', side, b.m('MULTIPLY', b.m('COSINE', ang), 0.15)), b.vm('SCALE', up, b.m('MULTIPLY', b.m('SINE', ang), 0.15)))
+                parts.append(store_part(tube(along(base_f, b.vm('ADD', edge, wob)), 0.075), 0.34).outputs[0])
+        elif style['rail'] == 'loops':
+            # garland: the rail touches 0.95 m at each post and sags to 0.5 m between them
+            yy = b.m('MULTIPLY', t, length)
+            sag = b.m('ABSOLUTE', b.m('SINE', b.m('MULTIPLY', yy, math.pi / GARLAND)))
+            hr = along(base_f, b.vm('ADD', edge, b.vm('SCALE', up, b.m('SUBTRACT', 0.95, b.m('MULTIPLY', sag, 0.45)))))
+            rails.append(hr)
+            parts.append(store_part(tube(hr, 0.05), 0.34).outputs[0])
+            parts.append(store_part(tube(along(base, b.vm('ADD', edge, b.vm('SCALE', up, -0.1))), 0.07), 0.34).outputs[0])   # edge vine
+            # posts: vine shoots rising from the edge vine, thinning upward and ending in a small curl over the rail
+            sl = b.make('GeometryNodeResampleCurve', {'Curve': b.make('GeometryNodeCurvePrimitiveLine', {'Start': (0, 0, -0.15), 'End': (0, 0, 1.0)}), 'Count': 8}, mode='COUNT')
+            sf = b.make('GeometryNodeSplineParameter').outputs['Factor']
+            sl = b.make('GeometryNodeSetPosition', {'Geometry': sl, 'Offset': b.xyz(b.m('MULTIPLY', b.m('MULTIPLY', sf, sf), 0.08 * sgn), 0, 0)})
+            post = b.make('GeometryNodeCurveToMesh', {'Curve': sl, 'Profile Curve': b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 5, 'Radius': 0.065}),
+                                                      'Scale': b.m('SUBTRACT', 1.0, b.m('MULTIPLY', sf, 0.5)), 'Fill Caps': True})
+            curl = b.make('GeometryNodeCurveSpiral', {'Resolution': 7, 'Rotations': 1.6, 'Start Radius': 0.13, 'End Radius': 0.03, 'Height': 0.0})
+            curl = b.make('GeometryNodeTransform', {'Geometry': tube(curl, 0.025, 3), 'Rotation': (math.pi / 2, 0, 0), 'Translation': (0.08 * sgn - 0.13, 0, 1.0)})
+            pj = b.make('GeometryNodeJoinGeometry')
+            tree.links.new(post.outputs[0], pj.inputs[0])
+            tree.links.new(curl.outputs[0], pj.inputs[0])
+            ppts = b.make('GeometryNodeCurveToPoints', {'Curve': along(base, edge), 'Count': b.m('ADD', b.m('ROUND', b.m('DIVIDE', length, GARLAND)), 1.0)}, mode='COUNT')
+            parts.append(store_part(b.make('GeometryNodeInstanceOnPoints', {'Points': ppts.outputs['Points'], 'Instance': pj}), 0.34, 'INSTANCE').outputs[0])
+        else:   # 'spirals'
+            ev = along(base, b.vm('ADD', b.vm('SCALE', side, b.m('MULTIPLY', width, 0.5 * sgn)), b.vm('SCALE', up, -0.08)))
+            rails.append(ev)
+            parts.append(store_part(tube(ev, 0.08, 6), 0.34).outputs[0])
+            # tall curling tendrils standing up from the edge vine, every ~1.6 m, leaning outward
+            sp = b.make('GeometryNodeCurveSpiral', {'Resolution': 7, 'Rotations': 2.4, 'Start Radius': 0.03, 'End Radius': 0.2, 'Height': 0.3})
+            stem = b.make('GeometryNodeCurvePrimitiveLine', {'Start': (0, 0, 0), 'End': (0, 0, 0.7)})
+            spm = b.make('GeometryNodeTransform', {'Geometry': tube(sp, 0.022, 3), 'Translation': (0.2, 0, 0.7)})
+            tj = b.make('GeometryNodeJoinGeometry')
+            tree.links.new(tube(stem, 0.035, 4).outputs[0], tj.inputs[0])
+            tree.links.new(spm.outputs[0], tj.inputs[0])
+            tpts = b.make('GeometryNodeCurveToPoints', {'Curve': ev, 'Count': b.m('MAXIMUM', b.m('ROUND', b.m('DIVIDE', length, 1.6)), 3.0)}, mode='COUNT')
+            trot = b.make('FunctionNodeRandomValue', {'Min': (-0.25, 0.15 * sgn, -0.8), 'Max': (0.25, 0.45 * sgn, 0.8), 'Seed': b.m('ADD', seed, 61 + int(sgn))}, data_type='FLOAT_VECTOR')
+            tsc = b.en(b.make('FunctionNodeRandomValue', {'Min': 0.8, 'Max': 1.25, 'Seed': b.m('ADD', seed, 63 + int(sgn))}, data_type='FLOAT'))
+            parts.append(store_part(b.make('GeometryNodeInstanceOnPoints', {'Points': tpts.outputs['Points'], 'Instance': tj, 'Rotation': b.en(trot), 'Scale': b.xyz(tsc, tsc, tsc)}), 0.34, 'INSTANCE').outputs[0])
 
     # ---- leaves and blossoms scattered on the handrails
     leaf_n = b.m('MAXIMUM', b.m('ROUND', b.m('MULTIPLY', length, b.m('MULTIPLY', leafd, 1.3))), 0.0)
@@ -388,7 +471,10 @@ def build_group(style=None):
             rail = hr if pid is not None else b.make('GeometryNodeTrimCurve', {'Curve': hr, 'Start': FLOWER_START_CLEAR, 'End': 1000.0}, mode='LENGTH')   # flowers: the same count, spread past the start
             pts = b.make('GeometryNodeCurveToPoints', {'Curve': rail, 'Count': cnt}, mode='COUNT')
             tilt = 0.7 if pid is not None else 0.25     # leaves tumble, flowers stay mostly upright-facing
-            rv = b.make('FunctionNodeRandomValue', {'Min': (-tilt, -tilt, 0.0), 'Max': (tilt, tilt, 6.28),
+            hang = -math.pi / 2 if (pid is not None and style['rail'] == 'spirals') else 0.0   # 'spirals': the leaves hang under the deck edge, a curtain
+            if hang:
+                tilt = 0.35
+            rv = b.make('FunctionNodeRandomValue', {'Min': (hang - tilt, -tilt, 0.0), 'Max': (hang + tilt, tilt, 6.28),
                                                     'Seed': b.m('ADD', seed, sd + i)}, data_type='FLOAT_VECTOR')
             rs = b.make('FunctionNodeRandomValue', {'Min': smin, 'Max': smax, 'Seed': b.m('ADD', seed, sd + 5 + i)},
                         data_type='FLOAT')
@@ -468,13 +554,18 @@ def build_group(style=None):
 
 
 # ---------------------------------------------------------------- variants
+# Length, Arc, Width, Curl, LeafDensity, Droop per variant (every bridge is stretched and tilted to its gap in Unity, so the length only sets
+# how dense the slats / pads / rungs and the foliage are along it)
+VARIANTS = {
+    1: (11.0, 1.5, 1.6, 0.8, 0.9, 0.1),
+    2: (11.0, 1.2, 1.7, 0.5, 0.6, 0.05),
+    3: (11.0, 1.7, 1.5, 1.2, 0.8, 0.15),
+}
+
+
 def variant_params(n):
-    r = random.Random(1000 + n)
-    length = r.uniform(8.5, 13.5)
-    arc = length * r.uniform(0.12, 0.16)      # clearly arched; peak slope <= ~27 degrees
-    return dict(Seed=n * 17 + 3, Length=length, Arc=arc, Width=r.uniform(1.3, 1.9),
-                Thickness=r.uniform(0.10, 0.2), Curl=r.uniform(0.3, 1.5), LeafDensity=r.uniform(0.5, 1.1),
-                Droop=r.uniform(0.0, 0.25))
+    length, arc, width, curl, leafd, droop = VARIANTS[n]
+    return dict(Seed=n * 17 + 3, Length=length, Arc=arc, Width=width, Thickness=0.14, Curl=curl, LeafDensity=leafd, Droop=droop)
 
 
 def _modifier_obj(name, params):
@@ -577,10 +668,12 @@ def _empty(name, loc, parent, coll):
     return e
 
 
-def build_all(count=6, save=True):
+def build_all(count=3, save=True):
     for o in list(bpy.data.objects):
         if o.name in ('Cube',):
             bpy.data.objects.remove(o, do_unlink=True)
+    for n in range(count + 1, 7):
+        _clear('Plant_Bridge_%02d' % n)   # 2026-11-27: six variants became three
     mains = [bake_variant(i + 1, offset_x=i * 5.0) for i in range(count)]
     # editable procedural source, kept for the demo (hidden from export collections)
     old = bpy.data.objects.get('GN_Bridge_Source')

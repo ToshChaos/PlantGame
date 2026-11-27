@@ -15,6 +15,7 @@ namespace PlantGame.Editor
     /// </summary>
     public static class LadderPrefabBuilder
     {
+        public const int Count = 3;   // Plant_Ladder_01..03, all 11 m (LevelLayout.LadderHeight)
         public static string PrefabPath(int n) => $"{BridgePrefabBuilder.PrefabDir}/Plant_Ladder_{n:00}.prefab";
         const float ClimbLineZ = 0.5f;   // (old: in front of the stalk) the line now sits this far BEHIND the plant origin, on the start-island side
         const float ClimbBoxBack = 1.2f, ClimbBoxFront = 1.25f;   // matches the Blender build: pad near edge is 0.9 m out
@@ -36,7 +37,7 @@ namespace PlantGame.Editor
             mat = lmat;
             int plantLayer = LayerMask.NameToLayer(Layers.PlantName);
             int climbLayer = LayerMask.NameToLayer(Layers.ClimbableName);
-            for (int n = 1; n <= 6; n++)
+            for (int n = 1; n <= Count; n++)
             {
                 var fbx = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Art/Models/Plants/Plant_Ladder_{n:00}.fbx");
                 if (fbx == null) { Debug.LogWarning($"[PlantGame] missing Plant_Ladder_{n:00}.fbx (sync from Blender first)"); continue; }

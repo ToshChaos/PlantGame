@@ -14,6 +14,7 @@ namespace PlantGame.Editor
     public static class BridgePrefabBuilder
     {
         public const string PrefabDir = "Assets/Prefabs/Plants";
+        public const int Count = 3;   // Plant_Bridge_01..03 (2026-11-27: was six near-copies)
         public static string PrefabPath(int n) => $"{PrefabDir}/Plant_Bridge_{n:00}.prefab";
 
         [MenuItem("PlantGame/Plants/Bridge Prefabs", false, 20)]
@@ -22,7 +23,7 @@ namespace PlantGame.Editor
             Directory.CreateDirectory(PrefabDir);
             var mat = BridgeMaterial();
             int layer = LayerMask.NameToLayer(Layers.PlantName);
-            for (int n = 1; n <= 6; n++)
+            for (int n = 1; n <= Count; n++)
             {
                 var fbx = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Art/Models/Plants/Plant_Bridge_{n:00}.fbx");
                 if (fbx == null) { Debug.LogWarning("[PlantGame] missing Plant_Bridge_" + n.ToString("00") + ".fbx (sync from Blender first)"); continue; }

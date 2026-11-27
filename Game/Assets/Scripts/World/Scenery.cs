@@ -760,10 +760,15 @@ namespace PlantGame.World
             return g;
         }
 
-        /// <summary>Heat-seed source: a pumpkin patch. Creeping vines with big lobed leaves, curly tendrils and small yellow flowers, and ribbed orange pumpkins with glowing carved faces sitting in the middle.</summary>
+        /// <summary>Which of the two looks a seed source at `pos` gets (hashed from its position, so a seed code always gives the same one; `rnd` is untouched).</summary>
+        static bool SecondLook(Vector3 pos, int salt) => Hash01(Mathf.RoundToInt(pos.x * 10f) * 73856093 ^ Mathf.RoundToInt(pos.z * 10f) * 19349663, salt) >= 0.5f;
+
+        /// <summary>Heat-seed source, two looks: a pumpkin patch (creeping vines with big lobed leaves, curly tendrils and small yellow flowers, and ribbed
+        /// orange pumpkins with glowing carved faces in the middle), or one giant lantern pumpkin beside the seeds (GiantPumpkin).</summary>
         public static void PumpkinPatch(Transform parent, Vector3 pos, Material fruit, System.Random rnd)
         {
             EnsureMaterials();
+            if (SecondLook(pos, 5101)) { GiantPumpkin(parent, pos, fruit, rnd); return; }
             var foliage = Kit.Mat("M_Foliage"); var light = Kit.Mat("M_FoliageLight");   // the Heat Seed patch stays green on every theme: it sits on warm ground
             Prim("Base", PrimitiveType.Cylinder, parent, pos + Vector3.down * 0.03f, new Vector3(3.0f, 0.05f, 3.0f), foliage, false);
             GameObject At(string n, Mesh m, Material mat, Vector3 off, Vector3 euler, Vector3 sc)
@@ -815,6 +820,60 @@ namespace PlantGame.World
                 var g = At("Pumpkin" + m, pumpkin, m % 3 == 2 ? pale : fruit, new Vector3(Mathf.Cos(a) * d, 0.23f * s + 0.03f, Mathf.Sin(a) * d), new Vector3((float)(rnd.NextDouble() - 0.5) * 8f, (float)rnd.NextDouble() * 360f, (float)(rnd.NextDouble() - 0.5) * 8f), Vector3.one * s);
                 var padGo = ShapeMeshes.Obj("Pad", LeafMesh.Build(0.9f, 0.7f, 0.02f, 0.03f, 8), light, parent, Vector3.zero, Vector3.zero, Vector3.one);
                 padGo.transform.position = pos + new Vector3(Mathf.Cos(a) * d, 0.015f, Mathf.Sin(a) * d); padGo.transform.rotation = Quaternion.Euler(0, a * 57f + 90f * m, 0);
+            }
+        }
+
+        /// <summary>Heat-seed source, second look: one giant lantern pumpkin (about 1.8 m across, solid) to one side of the seeds, a thick curled stem with
+        /// three leaves on top, two small pumpkins leaning on it and three short creeping vines. The seeds drop in the clear middle.</summary>
+        static void GiantPumpkin(Transform parent, Vector3 pos, Material fruit, System.Random rnd)
+        {
+            var foliage = Kit.Mat("M_Foliage"); var light = Kit.Mat("M_FoliageLight");
+            Prim("Base", PrimitiveType.Cylinder, parent, pos + Vector3.down * 0.03f, new Vector3(3.4f, 0.05f, 3.4f), foliage, false);
+            GameObject At(string n, Mesh m, Material mat, Vector3 off, Vector3 euler, Vector3 sc)
+            {
+                var g = ShapeMeshes.Obj(n, m, mat, parent, Vector3.zero, euler, sc); g.transform.position = pos + off; return g;
+            }
+            float a = (float)rnd.NextDouble() * 6.283f;
+            var side = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+            var c = side * 1.45f;
+            var pumpkin = ShapeMeshes.Pumpkin(12);
+            const float S = 3.0f;   // the lathe is 0.6 m across, 0.46 m tall at scale 1
+            var big = At("PumpkinGiant", pumpkin, fruit, c + Vector3.up * (0.23f * S - 0.05f), new Vector3(0f, (float)rnd.NextDouble() * 360f, 0f), new Vector3(S, S * 0.9f, S));
+            var col = big.AddComponent<SphereCollider>(); col.radius = 0.28f; col.center = Vector3.zero;   // in the mesh's own space: about 0.85 m round
+            int gl = LayerMask.NameToLayer(Layers.GroundName); if (gl >= 0) big.layer = gl;
+            // the stem: a thick, curling tube out of the top, three leaves round its foot
+            var top = c + Vector3.up * (0.46f * S * 0.9f - 0.1f);
+            var sp = new List<Vector3>();
+            for (int i = 0; i <= 8; i++) { float q = i / 8f; sp.Add(top + Vector3.up * (0.45f * q) + side * (0.25f * q * q) + Vector3.Cross(Vector3.up, side) * (0.12f * Mathf.Sin(q * 3f))); }
+            At("Stem", ShapeMeshes.Tube(sp, q => 0.11f - 0.06f * q, 7), foliage, Vector3.zero, Vector3.zero, Vector3.one);
+            for (int k = 0; k < 3; k++)
+            {
+                float la = a + k * 2.094f + 0.5f; var dir = (new Vector3(Mathf.Cos(la), 0f, Mathf.Sin(la)) + Vector3.up * 0.35f).normalized;
+                var lf = ShapeMeshes.Obj("Leaf", LeafMesh.Build(0.9f, 0.8f, 0.08f, 0.08f, 10), k % 2 == 0 ? light : foliage, parent, Vector3.zero, Vector3.zero, Vector3.one);
+                lf.transform.position = pos + top + dir * 0.45f; lf.transform.rotation = Quaternion.FromToRotation(Vector3.right, dir);
+            }
+            // two small pumpkins leaning on it, one pale
+            var pale = Derived(fruit, "M_PumpkinPale", m => { if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.Lerp(fruit.GetColor("_BaseColor"), new Color(0.55f, 0.75f, 0.25f), 0.65f)); });
+            for (int m = 0; m < 2; m++)
+            {
+                float pa = a + (m == 0 ? 1.0f : -1.1f); float s = 0.95f + (float)rnd.NextDouble() * 0.3f;
+                var off = c + new Vector3(Mathf.Cos(pa), 0f, Mathf.Sin(pa)) * 1.15f;
+                At("Pumpkin" + m, ShapeMeshes.Pumpkin(), m == 1 ? pale : fruit, off + Vector3.up * (0.23f * s + 0.02f), new Vector3((float)(rnd.NextDouble() - 0.5) * 10f, (float)rnd.NextDouble() * 360f, 0f), Vector3.one * s);
+            }
+            // three creeping vines out of the giant's foot, away from the seeds
+            for (int v = 0; v < 3; v++)
+            {
+                float a0 = a + (v - 1) * 0.9f, len = 1.3f + (float)rnd.NextDouble() * 0.5f, ph = (float)rnd.NextDouble() * 6f;
+                var pts = new List<Vector3>();
+                for (int i = 0; i <= 8; i++) { float q = i / 8f, d = 0.7f + len * q, aa = a0 + 0.35f * Mathf.Sin(q * 5f + ph); pts.Add(c + new Vector3(Mathf.Cos(aa) * d, 0.06f + 0.03f * Mathf.Sin(q * 9f + ph), Mathf.Sin(aa) * d)); }
+                At("Vine" + v, ShapeMeshes.Tube(pts, q => 0.034f - 0.018f * q, 6), foliage, Vector3.zero, Vector3.zero, Vector3.one);
+                for (int i = 3; i <= 7; i += 4)
+                {
+                    var tan = (pts[i + 1] - pts[i - 1]).normalized; var outv = Vector3.Cross(Vector3.up, tan) * (i == 3 ? 1f : -1f);
+                    var dir = (outv + Vector3.up * 0.2f).normalized;
+                    var lg = ShapeMeshes.Obj("Leaf", LeafMesh.Build(0.65f, 0.55f, 0.05f, 0.06f, 10), (i + v) % 2 == 0 ? light : foliage, parent, Vector3.zero, Vector3.zero, Vector3.one);
+                    lg.transform.position = pos + pts[i] + dir * 0.32f; lg.transform.rotation = Quaternion.FromToRotation(Vector3.right, dir);
+                }
             }
         }
 
@@ -936,10 +995,12 @@ namespace PlantGame.World
             Prim("Base", PrimitiveType.Cylinder, parent, pos + Vector3.down * 0.03f, new Vector3(2.4f, 0.05f, 2.4f), PatchBase(foliage), false);
         }
 
-        /// <summary>Parachute leaf plant: a short pale stalk carrying three huge yellow-orange leaves (the parachute leaves) on curved stems, plus a soft glow so it stands out on the island.</summary>
+        /// <summary>Parachute leaf plant, two looks: a short pale stalk carrying three huge yellow-orange leaves (the parachute leaves) on curved stems,
+        /// or a low rosette of five leaves arching from the ground round a furled one (LeafRosette); both with a soft glow so they stand out on the island.</summary>
         public static void LeafPlant(Transform parent, Vector3 pos, System.Random rnd)
         {
             EnsureMaterials();
+            if (SecondLook(pos, 5102)) { LeafRosette(parent, pos, rnd); return; }
             var stem = Mat("M_FoliageLight"); var light = Mat("M_FoliageLight"); var dark = Mat("M_Foliage"); var glow = Kit.Mat("M_PortalGlow");
             // a knobbly stalk (stacked tapering segments with node rings), a swollen root and a few leaflets low down
             for (int k = 0; k < 6; k++)
@@ -977,6 +1038,39 @@ namespace PlantGame.World
             }
             Prim("Halo", PrimitiveType.Cylinder, parent, pos + Vector3.up * 0.04f, new Vector3(2.6f, 0.02f, 2.6f), glow, false);
             var lg = new GameObject("LeafGlow"); lg.transform.SetParent(parent, true); lg.transform.position = pos + Vector3.up * 2.5f;
+            var li = lg.AddComponent<Light>(); li.type = LightType.Point; li.color = new Color(0.6f, 1f, 0.7f); li.range = 7f; li.intensity = 1.2f;
+        }
+
+        /// <summary>Parachute leaf plant, second look: no stalk. Five huge yellow-orange leaves arch out of a low leafy crown like a banana rosette, their
+        /// tips near the ground, and a furled leaf scroll stands in the middle (the next parachute). Wide and low where the first look is tall.</summary>
+        static void LeafRosette(Transform parent, Vector3 pos, System.Random rnd)
+        {
+            var stem = Mat("M_FoliageLight"); var dark = Mat("M_Foliage"); var glow = Kit.Mat("M_PortalGlow");
+            var leafMat = LeafMesh.PlantLeafMaterial() ?? stem;
+            Prim("Root", PrimitiveType.Sphere, parent, pos + Vector3.up * 0.15f, new Vector3(0.9f, 0.4f, 0.9f), dark, false);
+            float a0 = (float)rnd.NextDouble() * 6.28f;
+            for (int i = 0; i < 5; i++)
+            {
+                float a = a0 + i * 1.2566f + ((float)rnd.NextDouble() - 0.5f) * 0.3f, L = 2.3f + (float)rnd.NextDouble() * 0.5f, W = L * 0.6f;
+                var outward = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                // a short fleshy petiole rising from the crown, then the blade arching out and down (two halves: the rising inner part and the drooping tip)
+                var foot = pos + Vector3.up * 0.3f + outward * 0.25f;
+                var knee = foot + outward * 0.45f + Vector3.up * 0.55f;
+                var pet = Prim("Petiole" + i, PrimitiveType.Cylinder, parent, (foot + knee) * 0.5f, new Vector3(0.09f, (knee - foot).magnitude * 0.5f, 0.09f), stem, false);
+                pet.transform.rotation = Quaternion.FromToRotation(Vector3.up, knee - foot);
+                var dir = (outward * Mathf.Cos(0.12f) - Vector3.up * Mathf.Sin(0.12f)).normalized;   // nearly level, the arch carries the tip down
+                var leaf = new GameObject("Leaf" + i); leaf.transform.SetParent(parent, true);
+                leaf.transform.position = knee + dir * (L * 0.5f);
+                leaf.transform.rotation = Quaternion.FromToRotation(Vector3.right, dir);
+                leaf.AddComponent<MeshFilter>().sharedMesh = LeafMesh.Build(L, W, 0.55f, 0.35f, 40, 0.035f, 0.05f, 6);   // a strong arch: the tip bends down toward the ground
+                leaf.AddComponent<MeshRenderer>().sharedMaterial = leafMat;
+            }
+            // the furled leaf in the middle: a tall, slightly twisted scroll, a lighter tip
+            var scroll = Prim("LeafScroll", PrimitiveType.Capsule, parent, pos + Vector3.up * 1.0f, new Vector3(0.22f, 0.65f, 0.22f), leafMat, false);
+            scroll.transform.rotation = Quaternion.Euler(((float)rnd.NextDouble() - 0.5f) * 10f, 0f, ((float)rnd.NextDouble() - 0.5f) * 10f);
+            Prim("ScrollTip", PrimitiveType.Sphere, parent, pos + Vector3.up * 1.68f, new Vector3(0.12f, 0.2f, 0.12f), stem, false);
+            Prim("Halo", PrimitiveType.Cylinder, parent, pos + Vector3.up * 0.04f, new Vector3(3.4f, 0.02f, 3.4f), glow, false);
+            var lg = new GameObject("LeafGlow"); lg.transform.SetParent(parent, true); lg.transform.position = pos + Vector3.up * 1.6f;
             var li = lg.AddComponent<Light>(); li.type = LightType.Point; li.color = new Color(0.6f, 1f, 0.7f); li.range = 7f; li.intensity = 1.2f;
         }
 

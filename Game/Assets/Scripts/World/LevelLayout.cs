@@ -27,7 +27,9 @@ namespace PlantGame.World
     {
         public const float BaseRadius = 10.5f, LadderPadReach = 1.2f, LadderPadGap = 0f, LadderEdgeInset = 1.6f;   // no top pad: the target rim lies LadderPadReach in front of the stalk top
         public const float BridgeAnchorInset = 1.8f, Wobble = 0.55f;
-        public const int LadderVariant = 3, PlatformVariant = 3;   // Plant_Ladder_03: 11 m; Plant_Platform_03: 3 pads, 3.6 m rise, ~5 m reach
+        /// <summary>The variant the layout measures a platform's tip from. Every baked beanstalk is LadderHeight tall and every mushroom patch ends on the
+        /// same last cap (about 5 m out, 3.6 m up), so the generator grows any of them on any ladder / platform soil (WorldGenerator.PlantVariant).</summary>
+        public const int PlatformVariant = 1;
         public const float GlideGap = 19f, GlideDrop = 8f;
         public const float LadderHeight = 11f, PadMaxRadius = 1.4f, PlatformGap = 1.0f;
 
@@ -236,7 +238,7 @@ namespace PlantGame.World
         /// <summary>Horizontal distance anchor -> Tip and Tip height of a baked plant prefab (read from the prefab asset, nothing is instantiated).</summary>
         public static void PadTip(PlantKind kind, int variant, out float horizontal, out float height)
         {
-            horizontal = 5f; height = 3.6f;   // Plant_Platform_03 if the kit is missing
+            horizontal = 5.03f; height = 3.6f;   // every mushroom patch, if the kit is missing
             var prefabs = Kit.Plants(kind);
             if (prefabs == null || variant - 1 >= prefabs.Length || prefabs[variant - 1] == null) return;
             Transform tip = null, anchor = null;
