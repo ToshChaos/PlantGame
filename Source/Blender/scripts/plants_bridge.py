@@ -26,6 +26,7 @@ GROUP = 'GN_Plant_Bridge'
 MAT = 'M_Bridge_Preview'
 SEGMENTS = 24
 FINE_STEP = 0.25        # the twisting vines (deck wraps, edge braids) sample their path every 0.25 m: at 24 points they showed as zig-zags
+FLOWER_START_CLEAR = 3.0   # user request: no flowers on the first 3 m of the rails (the start, with the sprout vines, was crowded)
 FLOWER_OPEN_MAX = 0.99   # vertex colour A of a flower never reaches 1 (1 = not a flower)
 
 # per-variant silhouette: leaf shape and flower shape (see leaf_shape / flower_spec)
@@ -384,7 +385,8 @@ def build_group(style=None):
         for kind, cnt, geo, pid, smin, smax, sd in (('leaf', leaf_n, leaf_geo, 0.67, 0.6, 1.4, 11),
                                                   ('flw_w', flw_n, flower_white, None, 1.8, 2.6, 23),
                                                   ('flw_y', flw_n, flower_yellow, None, 1.8, 2.6, 37)):
-            pts = b.make('GeometryNodeCurveToPoints', {'Curve': hr, 'Count': cnt}, mode='COUNT')
+            rail = hr if pid is not None else b.make('GeometryNodeTrimCurve', {'Curve': hr, 'Start': FLOWER_START_CLEAR, 'End': 1000.0}, mode='LENGTH')   # flowers: the same count, spread past the start
+            pts = b.make('GeometryNodeCurveToPoints', {'Curve': rail, 'Count': cnt}, mode='COUNT')
             tilt = 0.7 if pid is not None else 0.25     # leaves tumble, flowers stay mostly upright-facing
             rv = b.make('FunctionNodeRandomValue', {'Min': (-tilt, -tilt, 0.0), 'Max': (tilt, tilt, 6.28),
                                                     'Seed': b.m('ADD', seed, sd + i)}, data_type='FLOAT_VECTOR')
