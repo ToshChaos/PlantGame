@@ -141,7 +141,7 @@ def build_group():
         parts.append(store_part(m, 0.34).outputs[0])
 
     # ---- rungs on the climber's side (-Y), between z = 0.3 and Height - 0.45
-    rcount = b.m('MAXIMUM', b.m('ROUND', b.m('DIVIDE', height, spacing)), 2.0)
+    rcount = b.m('MAXIMUM', b.m('ROUND', b.m('DIVIDE', height, b.m('MULTIPLY', spacing, 2.0))), 2.0)   # user request: half the steps (every other one of RungSpacing)
     rpts = b.make('GeometryNodeCurveToPoints', {'Curve': base, 'Count': rcount}, mode='COUNT')
     pz = b.make('ShaderNodeSeparateXYZ', {'Vector': b.make('GeometryNodeInputPosition')}).outputs['Z']
     sel = b.m('MULTIPLY', b.m('GREATER_THAN', pz, 0.3), b.m('LESS_THAN', pz, b.m('SUBTRACT', height, 0.45)))
@@ -174,7 +174,7 @@ def build_group():
     parts.append(ri.outputs[0])
 
     # ---- leaves on the two flanks (the blade is modelled pointing along -Y, `flank_rot` turns it sideways)
-    lcount = b.m('MAXIMUM', b.m('ROUND', b.m('MULTIPLY', height, 1.6)), 1.0)
+    lcount = b.m('MAXIMUM', b.m('ROUND', b.m('MULTIPLY', height, 1.12)), 1.0)   # user request: 30% fewer leaves (was 1.6 per metre)
     lf = b.make('GeometryNodeFillCurve', {'Curve': b.make('GeometryNodeCurvePrimitiveCircle', {'Resolution': 12, 'Radius': 0.3})}, mode='N-gons')
     lf = b.make('GeometryNodeSubdivideMesh', {'Mesh': lf, 'Level': 1})
     lf = b.make('GeometryNodeTransform', {'Geometry': lf, 'Scale': b.xyz(0.75, 1.9, 1.0), 'Translation': b.xyz(0, -0.55, 0)})   # T67: long pointed blade, base at the stalk
@@ -208,7 +208,7 @@ def build_group():
     parts.append(store_part(tins, 0.34, 'INSTANCE').outputs[0])
 
     # ---- bean pods hanging on the two flanks: slim closed green pods (a seam ridge, a curled tip) and two open pods (one low, one near the top) showing three yellow beans
-    pcount = b.m('MAXIMUM', b.m('ROUND', b.m('MULTIPLY', height, 1.5)), 3.0)
+    pcount = b.m('MAXIMUM', b.m('ROUND', b.m('MULTIPLY', height, 1.05)), 3.0)   # user request: 30% fewer pods (was 1.5 per metre)
 
     def pod_shape(open_pod):
         body = b.make('GeometryNodeMeshUVSphere', {'Segments': 8, 'Rings': 7, 'Radius': 0.5})
